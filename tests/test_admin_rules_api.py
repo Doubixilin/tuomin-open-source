@@ -356,7 +356,8 @@ def test_apply_draft_writes_all_target_apps_history_and_audit(tmp_path):
     assert ORG_VALUE not in tried["current"]["redacted_text"]
 
     history_path = tmp_path / "rule-history.jsonl"
-    assert stat.S_IMODE(history_path.stat().st_mode) == 0o600
+    if os.name != "nt":  # Windows has no POSIX mode bits; the store uses per-user ACLs there.
+        assert stat.S_IMODE(history_path.stat().st_mode) == 0o600
     record = json.loads(history_path.read_text(encoding="utf-8").splitlines()[-1])
     assert record["history_id"] == data["history_id"]
     assert record["before"]["workbench"] == {"profile": "file_workbench"}
@@ -640,7 +641,8 @@ def test_save_config_is_atomic_with_rotating_private_backups(tmp_path, monkeypat
     backups = sorted(p for p in tmp_path.iterdir() if p.name.startswith("apps.json.bak-"))
     assert len(backups) == 10
     for path in [*backups, cfg]:
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        if os.name != "nt":  # no POSIX mode bits on Windows
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert not [p for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
     saved = json.loads(cfg.read_text(encoding="utf-8"))
     assert saved["keep"] == 1 and len(saved["apps"]) == 13
