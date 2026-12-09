@@ -57,7 +57,10 @@ def _egress_reasons(data: dict) -> str:
     return "；".join(str(r) for r in reasons if r) or "出站闸门未通过"
 
 
-def redact_file(path: str | Path, *, post: Post, app_id: str | None = "workbench", out_dir: str | Path | None = None) -> dict:
+def redact_file(path: str | Path, *, post: Post, app_id: str | None = "workbench", out_dir: str | Path | None = None,
+                profile_app: str | None = None) -> dict:
+    """``app_id`` 决定词典与回填归属；``profile_app`` 给出时脱敏规则改用该应用的
+    （原生壳：词典来自「词典来源」，规则固定跟随 workbench）。"""
     source = Path(path).expanduser()
     result = {"source": str(source), "output": None, "task_id": None, "status": "error", "message": "", "label_counts": {}, "warnings": []}
     extension = source.suffix.lower()
@@ -78,6 +81,8 @@ def redact_file(path: str | Path, *, post: Post, app_id: str | None = "workbench
     query = {"filename": source.name}
     if app_id:
         query["app_id"] = app_id
+        if profile_app and profile_app != app_id:
+            query["profile_app"] = profile_app
     kind = ORIGINAL_FORMATS.get(extension)
     route = (f"/api/v1/documents/redact-{kind}" if kind else "/api/v1/documents/parse") + "?" + urllib.parse.urlencode(query)
     status, data = post(route, data_bytes)

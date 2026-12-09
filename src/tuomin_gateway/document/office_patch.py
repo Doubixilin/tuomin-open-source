@@ -18,6 +18,17 @@ from decimal import Decimal, InvalidOperation
 from xml.dom import Node, minidom
 from urllib.parse import unquote
 
+from tuomin_gateway.document.derived_refill import (
+    STATUS_BLOCKED,
+    STATUS_NEEDS_CONFIRMATION,
+    LocateResult,
+    PlaceholderMatch,
+    decide,
+    locate_placeholders,
+    normalized_counts,
+    residual_count,
+    residual_warning,
+)
 from tuomin_gateway.placeholders import PLACEHOLDER_RE, find_altered_placeholders
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
@@ -571,9 +582,8 @@ def _units(part: str, document: minidom.Document) -> list[_Unit]:
     return units
 
 
-def _collect(roots: dict[str, minidom.Document]) -> list[_Unit]:
-    # Presentation order is independent of filenames (slide10 may precede
-    # slide2 in the archive); show the visible slides first in their real order.
+def _presentation_slides(roots: dict[str, minidom.Document]) -> list[str]:
+    """Slide parts in presentation order (``ppt/presentation.xml`` sldIdLst)."""
     ordered: list[str] = []
     presentation = roots.get("ppt/presentation.xml")
     rels_part = "ppt/_rels/presentation.xml.rels"
@@ -585,6 +595,13 @@ def _collect(roots: dict[str, minidom.Document]) -> list[_Unit]:
                 target = targets.get(node.getAttributeNS("http://schemas.openxmlformats.org/officeDocument/2006/relationships", "id"))
                 if target in roots and target not in ordered:
                     ordered.append(target)
+    return ordered
+
+
+def _collect(roots: dict[str, minidom.Document]) -> list[_Unit]:
+    # Presentation order is independent of filenames (slide10 may precede
+    # slide2 in the archive); show the visible slides first in their real order.
+    ordered = _presentation_slides(roots)
     ordered.extend(part for part in roots if part not in ordered)
     return [unit for part in ordered for unit in _units(part, roots[part])]
 
@@ -825,9 +842,13 @@ def redact_office(data: bytes, replacements: list[dict], file_format: str) -> di
         _close_all(package, nested)
 
 
-def refill_office(data: bytes, values: dict[str, str], file_format: str) -> dict:
+def _validate_refill_values(values: dict[str, str]) -> None:
     if not isinstance(values, dict) or any(not isinstance(key, str) or not PLACEHOLDER_RE.fullmatch(key) or not isinstance(value, str) or any(not (char in "\t\n\r" or " " <= char <= "\ud7ff" or "\ue000" <= char <= "\ufffd" or "\U00010000" <= char <= "\U0010ffff") for char in value) for key, value in values.items()):
         raise OfficeUnsupportedError("invalid_refill_values")
+
+
+def refill_office(data: bytes, values: dict[str, str], file_format: str) -> dict:
+    _validate_refill_values(values)
     warnings = probe_office(data, file_format)
     package, roots, _, drop, nested = _load(data, file_format)
     try:
@@ -858,3 +879,105 @@ def refill_office(data: bytes, values: dict[str, str], file_format: str) -> dict
         return {"status": "ok", "data": rebuilt, "restored_count": restored_count, "warnings": warnings, "untouched_hashes": hashes}
     finally:
         _close_all(package, nested)
+
+
+_SLIDE_PART = re.compile(r"ppt/slides/slide(\d+)\.xml")
+# Probe warnings that describe what the rewritten output loses; the rest are
+# about redaction and would only confuse a restore.
+_DERIVED_OUTPUT_WARNINGS = {"thumbnail_removed", "printer_settings_removed", "automatic_timestamps_removed"}
+_TEXT_GROWTH_CHARS = 20
+_TEXT_GROWTH_RATIO = 1.5
+
+
+def refill_office_derived(
+    data: bytes,
+    values: dict[str, str],
+    file_format: str,
+    *,
+    confirm_normalized: bool = False,
+    confirm_empty: bool = False,
+) -> dict:
+    """Restore an XLSX/PPTX the AI produced from redacted material (跨格式还原).
+
+    Each unit is scanned with ``derived_refill.locate_placeholders`` (variant
+    spellings included). Unknown / altered fragments, and any placeholder in a
+    read-only unit, block; variants and an empty restore need confirmation.
+    The diff carries positions and counts only.
+    """
+    _validate_refill_values(values)
+    base_warnings = [item for item in probe_office(data, file_format) if item.get("code") in _DERIVED_OUTPUT_WARNINGS]
+    known = set(values)
+    package, roots, _, drop, nested = _load(data, file_format)
+    try:
+        units = _collect(roots)
+        diff: dict[str, list[dict]] = {"unknown": [], "altered": [], "readonly": []}
+        all_matches: list[PlaceholderMatch] = []
+        unknown: set[str] = set()
+        altered: set[str] = set()
+        readonly = False
+        plan: list[tuple[_Unit, list[PlaceholderMatch]]] = []
+        for unit in units:
+            located = locate_placeholders(unit.text, known)
+            if located.unknown:
+                unknown.update(located.unknown)
+                diff["unknown"].append({"part": unit.part, "paragraph": unit.index, "count": len(located.unknown_matches)})
+            if located.altered:
+                altered.update(located.altered)
+                diff["altered"].append({"part": unit.part, "paragraph": unit.index, "count": len(located.altered)})
+            if unit.readonly and (located.matches or located.unknown_matches):
+                readonly = True
+                diff["readonly"].append({"part": unit.part, "paragraph": unit.index, "count": len(located.matches) + len(located.unknown_matches)})
+                continue
+            if located.matches:
+                all_matches.extend(located.matches)
+                plan.append((unit, located.matches))
+        normalized = normalized_counts(all_matches)
+        status, reasons, error_types = decide(
+            LocateResult(matches=all_matches, unknown=sorted(unknown), altered=sorted(altered)),
+            confirm_normalized=confirm_normalized,
+            confirm_empty=confirm_empty,
+        )
+        if readonly:
+            status = STATUS_BLOCKED
+            error_types = sorted({*error_types, "readonly_placeholder"})
+        base = {"restored_count": 0, "normalized": normalized, "warnings": [], "residual": 0}
+        if status == STATUS_BLOCKED:
+            return {**base, "status": status, "error_types": sorted(error_types), "diff": {key: value for key, value in diff.items() if value}}
+        if status == STATUS_NEEDS_CONFIRMATION:
+            return {**base, "status": status, "reasons": reasons}
+
+        slide_numbers = {part: number for number, part in enumerate(_presentation_slides(roots), start=1)}
+        grown: dict[int, None] = {}
+        changed: set[str] = set()
+        for unit, matches in plan:
+            before = len(unit.text)
+            spans = [{"start": match.start, "end": match.end, "value": values[match.placeholder]} for match in matches]
+            _patch(unit, spans, refill=True)
+            changed.add(unit.part)
+            slide = _SLIDE_PART.fullmatch(unit.part)
+            if slide is not None:
+                after = len(unit.text)
+                if after - before >= _TEXT_GROWTH_CHARS and after >= before * _TEXT_GROWTH_RATIO:
+                    grown.setdefault(slide_numbers.get(unit.part, int(slide.group(1))))
+        changed.update(_strip_output_metadata(roots, drop))
+        rebuilt, _ = _rebuild(package, roots, changed, drop, nested)
+    finally:
+        _close_all(package, nested)
+
+    warnings: list[dict] = list(base_warnings)
+    warnings.extend(
+        {"code": "text_grew", "message": f"第 {number} 页文字变长较多，可能超出文本框，请打开检查", "slide": number}
+        for number in sorted(grown)
+    )
+    residual = sum(residual_count(item.text, known=known) for item in extract_office_texts(rebuilt, file_format))
+    warning = residual_warning(residual)
+    if warning:
+        warnings.append(warning)
+    return {
+        **base,
+        "status": "ok",
+        "data": rebuilt,
+        "restored_count": len(all_matches),
+        "warnings": warnings,
+        "residual": residual,
+    }

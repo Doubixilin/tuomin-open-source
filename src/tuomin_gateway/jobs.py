@@ -18,7 +18,7 @@ from pathlib import Path
 from tuomin_gateway.platform_security import restrict_permissions
 
 JOB_STATUS = frozenset({"active", "completed", "failed"})
-ENTRY_KINDS = frozenset({"workbench", "api", "proxy", "cli", "clipboard", "agent"})
+ENTRY_KINDS = frozenset({"workbench", "api", "proxy", "cli", "clipboard", "agent", "office"})
 _FORBIDDEN_KEYS = frozenset(
     {
         "text",

@@ -329,8 +329,13 @@ def create_app(
     def runtime_mode() -> dict:
         response = {"demo": bool(getattr(app.state, "demo", False))}
         if getattr(app.state, "public_lite", False):
-            from tuomin_gateway.profiles import RULES_WORKBENCH
-            response.update(public_lite=True, rules_workbench=(registry.get_app("workbench") or {}).get("profile") == RULES_WORKBENCH)
+            # A workbench without NER, whether the Lite preset or a rule-assistant
+            # profile compiled from it, is the rules-only workbench.
+            try:
+                rules_workbench = registry.get_app("workbench") is not None and not registry.resolve_profile("workbench").use_ner
+            except Exception:
+                rules_workbench = False
+            response.update(public_lite=True, rules_workbench=rules_workbench)
         return response
 
     @app.get("/healthz")
@@ -640,6 +645,13 @@ def create_app(
     from tuomin_gateway.service.admin import register_admin
 
     register_admin(app, registry, store, session_ttl, audit_log=audit_log)
+
+    # Word / WPS add-in: task pane static files + trusted in-place redaction.
+    from tuomin_gateway.service.office_addin import register_office_addin
+
+    register_office_addin(
+        app, registry, store, audit_log=audit_log, allowed_hosts=allowed_hosts
+    )
     static_dir = Path(__file__).parent / "static"
     if static_dir.exists():
         from fastapi.staticfiles import StaticFiles

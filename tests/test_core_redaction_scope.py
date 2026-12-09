@@ -16,12 +16,16 @@ def test_rules_dictionary_core_scope_excludes_semantic_and_quasi_denominators():
     assert core_scope["semantic_policy_count"] == 43
     assert core_scope["quasi_generalization_count"] == 62
 
-    assert (core_scope["overall"]["total"], core_scope["overall"]["fully"]) == (240, 186)
+    # 186 -> 185 fully / 54 -> 55 missed: the supplier cue rules no
+    # longer capture sentence text, so the person in "供应商袁莉所在的…有限公司"
+    # is not covered by an over-long company match any more (see
+    # test_redaction_benchmark). The NER tier still covers her.
+    assert (core_scope["overall"]["total"], core_scope["overall"]["fully"]) == (240, 185)
     assert core_scope["overall"]["partial"] == 0
-    assert core_scope["overall"]["missed"] == 54
-    assert round(core_scope["overall"]["leakage"], 3) == 54.000
-    assert round(core_scope["overall"]["leakage_rate"], 3) == 0.225
-    assert round(core_scope["overall"]["risk_reduction"], 3) == 0.775
+    assert core_scope["overall"]["missed"] == 55
+    assert round(core_scope["overall"]["leakage"], 3) == 55.000
+    assert round(core_scope["overall"]["leakage_rate"], 3) == 0.229
+    assert round(core_scope["overall"]["risk_reduction"], 3) == 0.771
 
     groups = core_scope["groups"]
     assert groups["personal"]["total"] == 51

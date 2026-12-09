@@ -63,8 +63,13 @@ def test_benchmark_rules_plus_dictionary_baseline():
 
     # org_by_cue still gives a small no-NER lift, but the expanded fixture now
     # deliberately includes more hard unknown, quasi-identifier, and semantic spans.
+    # 39 -> 38 fully: the supplier cue rules stopped capturing
+    # sentence text. In gold_000040 "供应商袁莉所在的瑞丰测试装饰有限公司" the rule
+    # used to swallow the whole phrase, which happened to cover the person
+    # 袁莉 as well; it now captures the company exactly, and the person is an
+    # honest miss for the no-NER tier (the NER tier still finds her).
     unknown = result["categories"]["unknown"]
-    assert (unknown["total"], unknown["fully"], unknown["partial"], unknown["missed"]) == (93, 39, 0, 54)
+    assert (unknown["total"], unknown["fully"], unknown["partial"], unknown["missed"]) == (93, 38, 0, 55)
 
     quasi = result["categories"]["quasi_identifier"]
     assert (quasi["total"], quasi["fully"], quasi["partial"], quasi["missed"]) == (34, 2, 3, 29)
@@ -73,9 +78,9 @@ def test_benchmark_rules_plus_dictionary_baseline():
     assert (semantic["total"], semantic["fully"], semantic["partial"], semantic["missed"]) == (43, 0, 0, 43)
 
     overall = result["overall"]
-    assert (overall["total"], overall["fully"], overall["partial"], overall["missed"]) == (345, 213, 6, 126)
-    assert round(overall["rate"], 3) == 0.617
-    assert round(overall["leakage"], 3) == 127.901
+    assert (overall["total"], overall["fully"], overall["partial"], overall["missed"]) == (345, 212, 6, 127)
+    assert round(overall["rate"], 3) == 0.614
+    assert round(overall["leakage"], 3) == 128.901
     assert set(result["coverage_by_scenario"]) == {
         "contract",
         "hr_profile",

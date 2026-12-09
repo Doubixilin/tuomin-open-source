@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from tuomin_gateway.detectors.base import BaseDetector
+from tuomin_gateway.detectors.domain_terms import is_generic_value, is_vocabulary_only
 from tuomin_gateway.schemas import DetectionSpan, hash_text
 from tuomin_gateway.textnorm import to_halfwidth
 
@@ -51,6 +52,78 @@ def private_key_detections(text: str) -> list[DetectionSpan]:
         text_hash=hash_text(text[start:end]), risk_level="critical",
         metadata={"rule_id": "private_key_block", "whole_private_key": True},
     ) for start, end in private_key_ranges(text)]
+
+
+# --- "is this a name or a piece of a sentence?" guard for the cue rules ------
+# The supplier cue rules capture "2-20 Han characters ending in a business
+# word" after a cue such as 承包商 / 乙方 / 监理. In a construction contract the
+# cue is a ROLE that opens hundreds of clauses, and the business words (工程,
+# 设备, 服务, 劳务 ...) are ordinary nouns, so "承包商应自费为其参与本工程" matched
+# as a company name (it can match hundreds of times in one contract). A name does
+# not contain the function words, modal verbs or contract role words below.
+_CLAUSE_MARKER = re.compile(
+    r"[的其及或在将须给与于以而并且该此各被把了着]"
+    r"|(?<!供)应(?!用|链)"
+    r"|不得|任何|所有|可以|有权|负责|承担|提供|进行|完成|发生|发现|支付|返还|履行"
+    r"|约定|规定|要求|通知|拒绝|更改|确认|撤离|时候|人员"
+    # Clause verbs only; 检验 / 检测 / 组织 also occur inside real company names.
+    r"|提交|报送|报审|报验|审批|签认|签署|批准|同意|指示|隐蔽"
+    r"|合同|工地|业主|承包商|工程师|甲方|乙方|双方|本工程|本项目"
+    r"|发包人|承包人|监理人|分包人|设计人|发包方|承包方|监理方"
+)
+# The cue was the start of a role word or of a clause: "监理人对工程",
+# "监理人隐蔽工程", "承包商和总监理工程师". Such a capture
+# is kept only when it ends like a company ("和记建设有限公司" is a real name).
+_LEADING_FUNCTION = re.compile(r"[人和对向同跟由按经从]")
+# Words that open a clause in front of a party name ("本合同由X（以下称发包人）").
+# Single characters that also start names (经纬、和记、就) are left out.
+_PARTY_INTRODUCER = re.compile(r"本合同|本协议|协议书|合同书|订立|签订|由|与")
+_STRONG_ORG_SUFFIX = re.compile(
+    r"(?:公司|集团|研究院|设计院|工程局|事务所|基金|证券|银行|保险|供应商[甲乙丙丁]?)\Z"
+)
+_COMPANY_SUFFIX = re.compile(r"(?:公司|集团|研究院|设计院|工程局|事务所)\Z")
+# Without a company-type suffix the capture ends in a common noun; then a body
+# made only of generic modifiers ("施工设备", "临时工程") is a thing, not a party.
+_GENERIC_THING = re.compile(
+    r"(?:施工|临时|永久|专用|相关|主要|全部|部分|其他|上述|下列|有关|同类|此类|配套|附属"
+    r"|辅助|后续|现场|进场|自有|分包|专业|机械|材料|技术|售后|保修|维修|运输|质量|安全"
+    r"|采购|安装|委托|设备|工程|服务|劳务|监理|咨询|物资|建材)+\Z"
+)
+
+
+def _name_start_in_capture(candidate: str) -> int | None:
+    """Offset inside a cue-rule capture where the organisation name starts.
+
+    ``0`` for a clean name, ``None`` when the capture is sentence text. When
+    sentence words precede a real company ("袁莉所在的瑞丰测试装饰有限公司",
+    "应将货物交付给星河设备有限公司") the name is what follows the last such
+    word — kept only with a company-type suffix, so "…的工程" stays rejected.
+    """
+    if _LEADING_FUNCTION.match(candidate) and not _COMPANY_SUFFIX.search(candidate):
+        return None
+    if not _is_clause_fragment(candidate):
+        return 0
+    last = None
+    for last in _CLAUSE_MARKER.finditer(candidate):
+        pass
+    if last is None:
+        return None
+    tail = candidate[last.end():]
+    # Only unmistakable company-type endings: 保险 / 银行 / 基金 also end
+    # ordinary phrases ("办理保险").
+    suffix = _COMPANY_SUFFIX.search(tail)
+    if suffix is None or suffix.start() < 2 or _is_clause_fragment(tail):
+        return None
+    return last.end()
+
+
+def _is_clause_fragment(candidate: str) -> bool:
+    """True when a cue-rule capture reads like sentence text, not a name."""
+    if _CLAUSE_MARKER.search(candidate):
+        return True
+    if _STRONG_ORG_SUFFIX.search(candidate):
+        return False
+    return _GENERIC_THING.fullmatch(candidate) is not None
 
 
 class RuleDetector(BaseDetector):
@@ -364,6 +437,62 @@ class RuleDetector(BaseDetector):
         ),
     )
 
+    # Contract parties named by their role: "发包人：某某项目管理中心" and
+    # "某某项目管理中心（以下称发包人）". Unlike the cue rules above, the name may
+    # be a public institution (管理中心 / 局 / 医院): as a contracting party it
+    # identifies the deal. A public employer such as a "…管理中心" can be
+    # missed entirely by the model.
+    _PARTY_ROLES = (
+        r"发包人|承包人|招标人|中标人|建设单位|采购人|委托人|委托方|受托方|监理人|设计人|分包人"
+        r"|买方|卖方|出租方|承租方|甲方|乙方"
+    )
+    _PARTY_SUFFIX = (
+        r"股份有限公司|有限责任公司|有限公司|公司|集团|管理中心|中心|研究院|设计院|研究所|工程局|事务所"
+        r"|管理局|管理处|委员会|办公室|学校|大学|学院|医院|分行|支行|银行|局"
+    )
+    _PARTY_PATTERNS = (
+        (
+            "party_after_role",
+            re.compile(
+                rf"(?:{_PARTY_ROLES})(?:[（(](?:盖章|签章|公章)[）)])?[:：][ \t　]*"
+                rf"([一-龥A-Za-z0-9·（）()]{{2,40}}?(?:{_PARTY_SUFFIX}))"
+                r"(?=[\s，,。；;、（(]|$)"
+            ),
+        ),
+        (
+            "party_before_role",
+            re.compile(
+                rf"([一-龥A-Za-z0-9·]{{2,40}}?(?:{_PARTY_SUFFIX}))"
+                rf"[（(](?:以下简称|以下称|以下称为|下称|简称)[“\"「]?(?:{_PARTY_ROLES})[”\"」]?[）)]"
+            ),
+        ),
+    )
+
+    def _party_spans(self, text: str, scan: str) -> list[DetectionSpan]:
+        spans: list[DetectionSpan] = []
+        for rule_id, pattern in self._PARTY_PATTERNS:
+            for match in pattern.finditer(scan):
+                start, end = match.span(1)
+                # Running text before the name ("本合同由…") is not part of it.
+                # After "发包人：" the name starts right at the colon.
+                cut = 0
+                for marker in (_CLAUSE_MARKER, _PARTY_INTRODUCER) if rule_id == "party_before_role" else ():
+                    for hit in marker.finditer(scan, start, end):
+                        if hit.end() < end - 1:
+                            cut = max(cut, hit.end() - start)
+                start += cut
+                # A named public body as a party ("招标人：某县住房和城乡建设局")
+                # identifies the deal; only pure vocabulary ("建设单位") is skipped.
+                if end - start < 4 or is_vocabulary_only(scan[start:end]):
+                    continue
+                spans.append(
+                    self.make_span(
+                        text=text, start=start, end=end, label="SUPPLIER",
+                        confidence=0.86, risk_level="high", metadata={"rule_id": rule_id},
+                    )
+                )
+        return spans
+
     def detect(self, text: str) -> list[DetectionSpan]:
         # Scan the half-width view (1:1 translation, offsets identical) so
         # full-width digits/letters match the same patterns; spans are always
@@ -372,11 +501,20 @@ class RuleDetector(BaseDetector):
         # lookaheads behave exactly as before.
         scan = to_halfwidth(text)
         spans: list[DetectionSpan] = private_key_detections(text)
+        spans.extend(self._party_spans(text, scan))
         for rule_id, label, pattern, risk_level, confidence, group in self._PATTERNS:
             for match in pattern.finditer(scan):
                 start, end = match.span(group) if group is not None else match.span()
                 if start == end:
                     continue
+                if label == "SUPPLIER":
+                    name_start = _name_start_in_capture(scan[start:end])
+                    if name_start is None:
+                        continue
+                    start += name_start
+                    # "隐蔽工程" / "材料设备" after a cue is a thing, not a party.
+                    if is_generic_value(scan[start:end]):
+                        continue
                 spans.append(
                     self.make_span(
                         text=text,

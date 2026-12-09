@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import os
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 import re
 import threading
@@ -47,6 +48,11 @@ _AREA_UNIT_RE = re.compile(
     r"^\s*(?:平\s*方\s*米|平\s*米|㎡|m²)", re.IGNORECASE
 )
 _FLEXIBLE_DECLARED_LABELS = frozenset({"PROJECT_NAME", "DOCUMENT_NAME"})
+# Remembered values made only of ASCII letters / digits match as whole tokens:
+# not inside a longer word, an email or a domain name.
+_ASCII_TOKEN = re.compile(r"[A-Za-z0-9]+")
+_TOKEN_LEFT = r"(?<![A-Za-z0-9@._%+\-])"
+_TOKEN_RIGHT = r"(?![A-Za-z0-9@_%+\-]|\.[A-Za-z0-9])"
 _SESSION_MAPPING_VERSION = "session-mapping-v1"
 
 
@@ -87,12 +93,32 @@ def _known_value_detections(
     later material block merely because extraction inserted one newline.
     """
 
+    from tuomin_gateway.detectors.domain_terms import (
+        domain_term_intervals,
+        is_generic_value,
+        region_only_address,
+        screen_name_span,
+    )
+
     spans: list[DetectionSpan] = []
     seen: set[tuple[int, int, str]] = set()
+    intervals: list[tuple[int, int]] | None = None
     for label, value in values:
         if len(value) < 2 or len(value) > 1000:
             continue
+        # A remembered value is re-applied everywhere, so a wrong one spreads
+        # (e.g. "国家" or "人民币" can occur dozens of times in one contract).
+        # Values that identify nobody are never re-applied.
+        if is_generic_value(value, named_bodies=False) or (label in {"ADDRESS", "LOCATION"} and region_only_address(value)):
+            continue
+        if label == "AMOUNT" and not any(character.isdigit() for character in value):
+            continue
         patterns = [re.compile(re.escape(value))]
+        if _ASCII_TOKEN.fullmatch(value):
+            # "abc" remembered from one place must not match inside
+            # "zhangsan@abc.com.cn" or "abcpower": that carves an email or a word
+            # into pieces.
+            patterns = [re.compile(_TOKEN_LEFT + re.escape(value) + _TOKEN_RIGHT)]
         if (
             label in _FLEXIBLE_DECLARED_LABELS
             and value == value.strip()
@@ -111,6 +137,13 @@ def _known_value_detections(
                 if key in seen:
                     continue
                 seen.add(key)
+                if label not in _FLEXIBLE_DECLARED_LABELS:
+                    # Same screening as model output: "伏场" inside "光伏场",
+                    # "员会" inside "仲裁委员会" are not this value.
+                    if intervals is None:
+                        intervals = domain_term_intervals(text)
+                    if screen_name_span(text, match.start(), match.end(), label, intervals, remembered=True) != match.span():
+                        continue
                 surface = text[match.start() : match.end()]
                 spans.append(
                     DetectionSpan(
@@ -456,8 +489,17 @@ class SessionRedactor:
                 self._known_values[(label or prefix, value)] = None
         return placeholder
 
-    def hydrate(self, entries: list[MappingEntry]) -> None:
+    def hydrate(
+        self,
+        entries: list[MappingEntry],
+        *,
+        rematch: Callable[[MappingEntry], bool] | None = None,
+    ) -> None:
         """Restore a persistent canonical mapping and resume prefix counters.
+
+        ``rematch`` (optional) decides which restored values are searched for
+        again in new text. Entries it rejects keep their placeholder (so refill
+        and numbering are unaffected) but are not re-applied on their own.
 
         The placeholder grammar check is single-sourced to ``PLACEHOLDER_RE``:
         a looser form (e.g. ``<ORG_01>``) would hydrate fine but then self-lock
@@ -478,7 +520,7 @@ class SessionRedactor:
                 self._key_to_ph[key] = entry.placeholder
                 self.mapping[entry.placeholder] = entry.original_value
                 self._placeholder_labels[entry.placeholder] = entry.label
-                if prefix == entry.label:
+                if prefix == entry.label and (rematch is None or rematch(entry)):
                     self._known_values[(entry.label, entry.original_value)] = None
                 self._factory.reserve(prefix, number)
 
@@ -499,8 +541,15 @@ class SessionRedactor:
         with self._lock:
             return list(self._trace)
 
-    def mask(self, text: str) -> str:
-        """Replace detected sensitive spans with session-stable placeholders."""
+    def mask(self, text: str, *, spans_out: list[dict] | None = None) -> str:
+        """Replace detected sensitive spans with session-stable placeholders.
+
+        ``spans_out`` (optional) receives one dict per replacement made by THIS
+        call — ``start``/``end`` offsets into ``text``, ``original``,
+        ``replacement``, ``label``, ``source`` and ``action``. It carries
+        original values, so only trusted local surfaces that already hold the
+        text (the Office add-in) may ask for it; it is never persisted here.
+        """
         if not text:
             return text
         # Detection (incl. NER inference) runs outside the lock; only the
@@ -524,6 +573,12 @@ class SessionRedactor:
                     coarse = generalize_value(span.metadata.get("generalizer"), original)
                     if coarse is not None:
                         replacements.append((span.start, span.end, coarse))
+                        if spans_out is not None:
+                            spans_out.append({
+                                "start": span.start, "end": span.end, "original": original,
+                                "replacement": coarse, "label": span.label,
+                                "source": span.source, "action": "generalize",
+                            })
                         self._trace.append(
                             RedactionTraceEntry(
                                 label=span.label,
@@ -542,8 +597,21 @@ class SessionRedactor:
                     else original
                 )
                 prefix = span.metadata.get("role") or span.label
+                alias_of = span.metadata.get("alias_of")
+                if alias_of and not span.metadata.get("role") and alias_of != value:
+                    # A short name gets a placeholder derived from its full
+                    # name's (<ORG_001> -> <ORG_001_ALIAS_001>): readers see the
+                    # link, and each spelling still refills to what was written.
+                    full = self._placeholder_for(span.label, alias_of, label=span.label)
+                    prefix = full[1:-1] + "_ALIAS"
                 placeholder = self._placeholder_for(prefix, value, label=span.label)
                 replacements.append((span.start, span.end, placeholder))
+                if spans_out is not None:
+                    spans_out.append({
+                        "start": span.start, "end": span.end, "original": original,
+                        "replacement": placeholder, "label": span.label,
+                        "source": span.source, "action": "redact",
+                    })
                 self._trace.append(
                     RedactionTraceEntry(
                         label=span.label,

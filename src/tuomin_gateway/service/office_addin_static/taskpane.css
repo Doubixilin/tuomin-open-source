@@ -1,0 +1,187 @@
+/* Tuomin Word / WPS 任务窗格。
+   不用 CSS 变量：旧版 Word（2016/2019 永久版）的任务窗格是 IE11 内核。 */
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #1d1d1f;
+  background: #f5f5f7;
+}
+
+.pane {
+  max-width: 420px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 14px 14px 10px;
+}
+
+.hero { display: flex; align-items: center; margin-bottom: 14px; }
+.hero img { margin-right: 10px; border-radius: 6px; }
+.hero h1 { margin: 0; font-size: 15px; font-weight: 600; }
+.hero p { margin: 0; color: #6e6e73; font-size: 12px; }
+
+.controls { background: #fff; border: 1px solid #e2e2e7; border-radius: 10px; padding: 12px; }
+.field { display: flex; align-items: center; margin-bottom: 10px; }
+.field span { width: 36px; color: #6e6e73; flex: none; }
+.field select {
+  flex: 1; min-width: 0; height: 28px; padding: 0 6px;
+  border: 1px solid #d5d5db; border-radius: 6px; background: #fff; color: inherit; font: inherit;
+}
+
+.btn {
+  display: block; width: 100%; height: 32px; margin-top: 8px; padding: 0 12px;
+  border: 1px solid #d5d5db; border-radius: 7px; background: #fff; color: #1d1d1f;
+  font: inherit; cursor: pointer;
+}
+.btn:first-of-type { margin-top: 0; }
+.btn:hover { background: #f3f3f6; }
+.btn.primary { border-color: #2f6fed; background: #2f6fed; color: #fff; font-weight: 600; }
+.btn.primary:hover { background: #2a62d4; }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn:focus, .search:focus, .field select:focus, .row:focus, .switch:focus {
+  outline: 2px solid #9dbcf7; outline-offset: 1px;
+}
+
+.status { margin: 12px 2px 0; color: #3a3a3c; min-height: 20px; }
+.status.error { color: #c42b3a; }
+.status.ok { color: #1f8f5a; }
+
+.warnings {
+  margin: 8px 0 0; padding: 8px 10px 8px 26px;
+  background: #fff5e1; border: 1px solid #f0dcae; border-radius: 8px; color: #7a5310;
+}
+.warnings li { margin: 2px 0; }
+
+.list-section { margin-top: 14px; }
+.list-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 6px; }
+.muted { color: #6e6e73; font-size: 12px; }
+
+.search {
+  width: 100%; height: 28px; padding: 0 8px; margin-bottom: 8px;
+  border: 1px solid #d5d5db; border-radius: 6px; background: #fff; color: inherit; font: inherit;
+}
+
+.list-body { background: #fff; border: 1px solid #e2e2e7; border-radius: 10px; overflow: hidden; }
+.group-title {
+  padding: 5px 10px; background: #f8f8fa; color: #6e6e73; font-size: 12px;
+  border-top: 1px solid #ededf1;
+}
+.group-title:first-child { border-top: 0; }
+
+.row {
+  display: flex; align-items: center; padding: 7px 10px;
+  border-top: 1px solid #ededf1; cursor: pointer;
+}
+.row:hover { background: #f6f8fd; }
+.row.off .row-original { color: #6e6e73; }
+.row.off .row-placeholder { text-decoration: line-through; color: #a1a1a6; }
+.row.current { background: #e8f0fe; }
+.row-main { flex: 1; min-width: 0; }
+.row-original { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-placeholder {
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: #5b6478; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px;
+}
+.row-meta { flex: none; margin: 0 8px; color: #6e6e73; font-size: 12px; text-align: right; white-space: nowrap; }
+.tag {
+  display: inline-block; padding: 0 5px; margin-left: 4px; border-radius: 4px;
+  background: #eceff5; color: #5b6478; font-size: 11px;
+}
+
+.switch {
+  flex: none; position: relative; width: 34px; height: 20px; padding: 0;
+  border: 0; border-radius: 10px; background: #c9c9cf; cursor: pointer;
+}
+.switch:after {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+  border-radius: 50%; background: #fff;
+}
+.switch.on { background: #2f6fed; }
+.switch.on:after { left: 16px; }
+.switch:disabled { opacity: .5; cursor: default; }
+
+.empty { padding: 14px 10px; color: #6e6e73; text-align: center; }
+.hint { margin: 8px 2px 0; color: #6e6e73; font-size: 12px; }
+.foot { margin-top: 14px; color: #a1a1a6; font-size: 11px; text-align: center; }
+
+.foot-link {
+  margin-left: 8px; padding: 0; border: 0; background: none; color: #2f6fed;
+  font: inherit; cursor: pointer; text-decoration: underline;
+}
+.foot-link:focus { outline: 2px solid #9dbcf7; outline-offset: 2px; }
+
+/* 首次使用指引 */
+.tour-layer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; }
+.tour-layer.tour-dim { background: rgba(0, 0, 0, .5); }
+.tour-spot {
+  position: fixed; border-radius: 9px; pointer-events: none;
+  box-shadow: 0 0 0 2px #2f6fed, 0 0 0 9999px rgba(0, 0, 0, .5);
+}
+.tour-card {
+  position: fixed; padding: 14px 14px 12px; background: #fff; color: #1d1d1f;
+  border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+}
+.tour-card h2 { margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.tour-card p { margin: 0; color: #3a3a3c; }
+.tour-sample {
+  margin-top: 10px; border: 1px solid #e2e2e7; border-radius: 8px; overflow: hidden; pointer-events: none;
+}
+.tour-sample .row { border-top: 0; }
+.tour-foot { display: flex; align-items: center; margin-top: 12px; }
+.tour-count { flex: 1; color: #6e6e73; font-size: 12px; }
+.tour-link {
+  margin-right: 10px; padding: 4px 2px; border: 0; background: none; color: #6e6e73; font: inherit; cursor: pointer;
+}
+.tour-btn {
+  height: 28px; margin-left: 6px; padding: 0 12px; border: 1px solid #d5d5db; border-radius: 6px;
+  background: #fff; color: #1d1d1f; font: inherit; cursor: pointer;
+}
+.tour-btn.tour-primary { border-color: #2f6fed; background: #2f6fed; color: #fff; font-weight: 600; }
+.tour-btn:focus, .tour-link:focus { outline: 2px solid #9dbcf7; outline-offset: 1px; }
+
+/* 浏览器试用布局 */
+body.mock { display: flex; }
+body.mock .pane { flex: none; width: 360px; margin: 0; border-left: 1px solid #e2e2e7; min-height: 100vh; }
+.mock-doc {
+  flex: 1; min-width: 0; padding: 20px 28px; background: #e9e9ee;
+  position: sticky; top: 0; height: 100vh; overflow: auto;
+}
+.mock-doc-head { margin-bottom: 10px; color: #6e6e73; font-size: 12px; }
+.mock-doc-body {
+  max-width: 760px; min-height: 80vh; margin: 0 auto; padding: 44px 52px;
+  background: #fff; border: 1px solid #dcdce2; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+  font-size: 14px; line-height: 1.9; white-space: pre-wrap; word-break: break-word; outline: none;
+}
+.mock-doc-body mark { background: #ffe58a; }
+
+@media (prefers-color-scheme: dark) {
+  html, body { color: #f2f2f5; background: #1c1c1e; }
+  .controls, .list-body, .search, .field select, .btn { background: #242426; border-color: #35353a; color: #f2f2f5; }
+  .btn:hover { background: #2a2a2d; }
+  .btn.primary { background: #3d7bf0; border-color: #3d7bf0; }
+  .hero p, .muted, .hint, .field span, .row-meta { color: #a0a0a8; }
+  .status { color: #d6d6db; }
+  .group-title { background: #2a2a2d; border-color: #2c2c30; color: #a0a0a8; }
+  .row { border-color: #2c2c30; }
+  .row:hover { background: #2b3040; }
+  .row.current { background: #1f2a44; }
+  .row-placeholder { color: #b4bccf; }
+  .tag { background: #2c2f38; color: #b4bccf; }
+  .warnings { background: #3a3020; border-color: #57482a; color: #e9c784; }
+  .tour-card { background: #2a2a2d; color: #f2f2f5; }
+  .tour-card p { color: #d6d6db; }
+  .tour-sample { border-color: #35353a; }
+  .tour-btn { background: #242426; border-color: #35353a; color: #f2f2f5; }
+  .tour-btn.tour-primary { background: #3d7bf0; border-color: #3d7bf0; }
+  .tour-link, .tour-count { color: #a0a0a8; }
+  .foot-link { color: #6ea0ff; }
+  .mock-doc { background: #111113; }
+  .mock-doc-body { background: #1f1f22; border-color: #35353a; color: #f2f2f5; }
+  body.mock .pane { border-color: #35353a; }
+}

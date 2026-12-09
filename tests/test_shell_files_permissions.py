@@ -18,7 +18,7 @@ def test_credentials_and_metadata_are_private(tmp_path):
     file.save({'namespace_id':secrets.token_hex(16),'started_at':1,'updated_at':2,'segment_count':3,'entity_count':4,'mapping_handle':secrets.token_urlsafe(32),'original':'合成原值','entries':[]})
     for path in [registration.path,file.path]: assert_owner_private(path, is_dir=False)
     assert set(file.load())=={'namespace_id','started_at','updated_at','segment_count','entity_count'}
-    entry=client.calls[0][0][2]
+    entry=next(args[2] for args,_ in client.calls if args[0]=='PUT')
     assert entry['profile']=='file_workbench'
     assert all(value.startswith('sha256:') for value in entry['capability_tokens'].values())
     serialized=json.dumps(client.calls)

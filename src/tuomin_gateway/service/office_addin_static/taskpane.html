@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tuomin 脱敏</title>
+  <link rel="stylesheet" href="taskpane.css" />
+</head>
+<body>
+  <!-- 只在浏览器试用（?host=mock）时显示：一份可以直接编辑的示例文档 -->
+  <section id="mockDoc" class="mock-doc" hidden aria-label="示例文档">
+    <div class="mock-doc-head">示例文档（浏览器试用，不连接 Word 或 WPS）</div>
+    <div id="mockDocBody" class="mock-doc-body" contenteditable="true" spellcheck="false"></div>
+  </section>
+
+  <main id="pane" class="pane">
+    <header class="hero">
+      <img src="icon-32.png" width="28" height="28" alt="" />
+      <div>
+        <h1>Tuomin 脱敏</h1>
+        <p>数据只在本机处理</p>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="操作">
+      <label class="field" for="appSelect">
+        <span>词典</span>
+        <select id="appSelect" title="脱敏时使用哪个应用的词典和规则"></select>
+      </label>
+      <button type="button" id="btnRedact" class="btn primary" disabled>脱敏当前文档</button>
+      <button type="button" id="btnRestore" class="btn" disabled>还原当前文档</button>
+    </section>
+
+    <p id="statusLine" class="status" role="status" aria-live="polite">正在连接…</p>
+    <ul id="warnings" class="warnings" hidden></ul>
+
+    <section id="listSection" class="list-section" hidden aria-label="脱敏项">
+      <div class="list-head">
+        <strong>脱敏项</strong>
+        <span id="listSummary" class="muted"></span>
+      </div>
+      <input type="search" id="listSearch" class="search" placeholder="搜索原文、占位符或类型" autocomplete="off" />
+      <div id="listBody" class="list-body"></div>
+      <p class="hint">点一行跳到文档里的位置；关掉开关，这一项就恢复成原文，下次脱敏也不再处理。</p>
+    </section>
+
+    <footer class="foot">
+      <span id="versionText"></span>
+      <button type="button" id="btnTour" class="foot-link">使用指引</button>
+    </footer>
+  </main>
+
+  <script src="common.js"></script>
+  <script src="host-mock.js"></script>
+  <script src="host-wps.js"></script>
+  <script src="host-word.js"></script>
+  <script src="tour.js"></script>
+  <script src="taskpane.js"></script>
+</body>
+</html>

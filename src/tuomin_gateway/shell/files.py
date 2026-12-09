@@ -20,9 +20,12 @@ from tuomin_gateway.file_redact import http_post, redact_file, summarize, suppor
 
 class FileRedactor:
     def __init__(self, base_url: str, admin_token: str, *, app_id: Callable[[], str | None],
-                 notify: Callable[[str, list[str]], None], post=None):
+                 notify: Callable[[str, list[str]], None], post=None,
+                 profile_app: Callable[[], str | None] | None = None):
         self._post = post or http_post(base_url, admin_token)
         self._app_id = app_id
+        # 规则来源可以和词典来源分开：规则助手的「文件工作台与剪贴板」改的是 workbench。
+        self._profile_app = profile_app or (lambda: None)
         self._notify = notify
         self._queue: queue.Queue = queue.Queue()
         self._worker: threading.Thread | None = None
@@ -53,7 +56,8 @@ class FileRedactor:
 
     def run(self, paths: list[str]) -> list[dict]:
         app_id = self._app_id()
-        results = [redact_file(path, post=self._post, app_id=app_id) for path in paths]
+        profile_app = self._profile_app() if app_id else None
+        results = [redact_file(path, post=self._post, app_id=app_id, profile_app=profile_app) for path in paths]
         outputs = [r["output"] for r in results if r["status"] == "ok" and r["output"]]
         self._notify(summarize(results), outputs)
         return results

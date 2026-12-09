@@ -35,9 +35,30 @@ class ClipboardRegistration:
             {'app_id': app['app_id'], 'label': app['name'] if isinstance(app.get('name'), str) and app['name'] else app['app_id']}
             for app in apps if app.get('app_id') != 'clipboard' and app.get('has_dictionary')]
 
+    def _existing_profile(self):
+        """已有 clipboard 条目里可构造且完全可逆的 profile；否则 None。
+
+        规则助手会把规则写进 clipboard 应用，启动时不能再用 file_workbench 冲掉。
+        条目不存在、读取失败、档位坏掉或含不可逆泛化时一律回到 file_workbench。"""
+        status, value = self.client.request('GET', '/admin/apps/clipboard', None, token=self.admin_token, admin=True)
+        if status != 200 or not isinstance(value, dict):
+            return None
+        existing = value.get('entry')
+        if not isinstance(existing, dict) or 'profile' not in existing:
+            return None
+        spec = existing['profile']
+        try:
+            from tuomin_gateway.profiles import is_fully_reversible
+            from tuomin_gateway.service.registry import _profile_from_spec
+            profile = _profile_from_spec(spec)
+        except Exception:
+            return None
+        return spec if is_fully_reversible(profile) else None
+
     def configure(self, source=''):
+        profile = self._existing_profile()
         entry = {
-            'profile': 'file_workbench', 'name': '剪贴板',
+            'profile': profile if profile is not None else 'file_workbench', 'name': '剪贴板',
             'capabilities': list(CAPABILITIES),
             'capability_tokens': {k: 'sha256:' + hashlib.sha256(v.encode()).hexdigest() for k, v in self.tokens.items()},
             'refill_contracts': ['trusted_display'], 'mapping_scopes': ['namespace'],

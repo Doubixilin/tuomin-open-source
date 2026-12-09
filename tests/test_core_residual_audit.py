@@ -105,7 +105,7 @@ def test_compare_ner_safe_mode_reports_audit_without_loading_real_ner():
     l1b = report["benchmark_comparison"]["L1b"]
     assert l1b["ner"]["status"] == "not_requested"
     assert l1b["ner"]["diagnostics"]["raw_ner_predictions"] == []
-    assert l1b["residual_audit"]["summary"]["missed"] == 54
+    assert l1b["residual_audit"]["summary"]["missed"] == 55
 
 
 def test_fake_local_ner_diagnostics_shape_is_stable_and_safe():
@@ -140,8 +140,8 @@ def test_rules_dictionary_fixed_locator_and_project_residuals_are_regression_loc
     audit = result["residual_audit"]
     by_label = audit["summary"]["by_label"]
 
-    assert result["core_scope"]["overall"]["missed"] == 54
-    assert round(result["core_scope"]["overall"]["leakage"], 3) == 54.000
+    assert result["core_scope"]["overall"]["missed"] == 55
+    assert round(result["core_scope"]["overall"]["leakage"], 3) == 55.000
     assert by_label.get("CONTRACT_ID", 0) == 0
     assert by_label.get("BANK_ACCOUNT", 0) == 0
     assert by_label.get("CREDENTIAL", 0) == 0

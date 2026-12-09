@@ -109,6 +109,14 @@ _static_datas = [
     if p.is_file() and p.name != "benchmark-data.json"
 ]
 
+# Word / WPS 插件的任务窗格页面：保留子目录（wps/），所以按相对路径逐个登记。
+_addin_dir = project_root / "src" / "tuomin_gateway" / "service" / "office_addin_static"
+_static_datas += [
+    (str(p), str(Path("tuomin_gateway/service/office_addin_static") / p.relative_to(_addin_dir).parent))
+    for p in sorted(_addin_dir.rglob("*"))
+    if p.is_file()
+]
+
 analysis = Analysis(
     [str(project_root / "packaging" / "launcher.py")],
     # 必须显式指向仓库源码：打包 venv 里若存在已安装的 tuomin_gateway 副本，

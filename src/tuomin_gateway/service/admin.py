@@ -21,6 +21,7 @@ import os
 import re
 import uuid
 from pathlib import Path
+from urllib.parse import urlparse
 
 from fastapi import Request, Body, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
@@ -36,9 +37,10 @@ from tuomin_gateway.audit import (
 from tuomin_gateway.dictionary_quality import lint_dictionary_entries
 from tuomin_gateway.policy import MAPPING_SCOPE_MODES
 from tuomin_gateway.profiles import PRESETS, SCENARIO_PRESETS, SENSITIVITY_PRESETS
+from tuomin_gateway.rule_dimensions import validate_profile_spec
 from tuomin_gateway.service.registry import (
+    PROXY_UPSTREAM_ENV,
     AppRegistry,
-    _profile_from_spec,
     is_structured_value_label,
 )
 
@@ -47,7 +49,16 @@ _ALLOWED_APP_KEYS = {
     "capabilities", "capability_tokens", "refill_contracts", "mapping_scopes",
     "structured_value_labels",
     "proxy_routes", "proxy_targets",
+    # Keys already written to real configs (example litigation seed, WorkBuddy
+    # onboarding template, hand-written comments): a full PUT write-back must
+    # not reject them. Each is shape-checked below, matching how the registry
+    # reads it, so accepting them never loosens what the registry enforces.
+    "extra_dictionaries", "allow_auto_refill", "upstream_model",
+    "proxy_upstreams", "_comment",
 }
+_MAX_EXTRA_DICTIONARIES = 16
+_MAX_COMMENT_CHARS = 2000
+_MAX_UPSTREAM_MODEL_CHARS = 200
 _CAPABILITIES = {
     "detect",
     "redact",
@@ -122,7 +133,65 @@ def _ensure_dictionary_file(path_value: object) -> None:
     restrict_permissions(path, is_dir=False)
 
 
-def _validate_app_entry(entry: object, *, trusted_dictionaries: frozenset[str] = frozenset()) -> dict:
+def _validate_proxy_upstreams(value: object) -> None:
+    """Same shape the registry accepts in ``resolve_proxy_upstream``."""
+    if not isinstance(value, dict) or any(key not in PROXY_UPSTREAM_ENV for key in value):
+        raise HTTPException(status_code=400, detail="proxy_upstreams 配置无效")
+    for url in value.values():
+        parsed = urlparse(url if isinstance(url, str) else "")
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.fragment
+        ):
+            raise HTTPException(status_code=400, detail="proxy_upstreams 地址无效")
+
+
+def _validate_extra_dictionaries(raw: object, trusted: frozenset[str]) -> list[str]:
+    """Shared read-only seed lists merged into an app's dictionary.
+
+    The registry reads every listed file, so each path is confined exactly like
+    ``dictionary``: either the registry already loads it for an app (no new
+    file access) or it must pass ``_safe_data_path``. A malformed list would
+    make the registry fail closed at redaction time; reject it up front.
+    """
+    if not isinstance(raw, list) or len(raw) > _MAX_EXTRA_DICTIONARIES or any(
+        not isinstance(path, str) or not path.strip() for path in raw
+    ):
+        raise HTTPException(status_code=400, detail="extra_dictionaries 必须是路径字符串列表")
+    return [path if path in trusted else _safe_data_path(path) for path in raw]
+
+
+def _registry_dictionary_paths(
+    registry: AppRegistry, *, exclude: str | None = None
+) -> tuple[frozenset[str], frozenset[str]]:
+    """(dictionary paths, dictionary + extra_dictionaries paths) the registry
+    already declares, optionally ignoring one app (so it cannot launder its own
+    current path)."""
+    main: set[str] = set()
+    every: set[str] = set()
+    for known in registry.known_apps():
+        if known == exclude:
+            continue
+        entry = registry.get_app(known) or {}
+        path = entry.get("dictionary")
+        if isinstance(path, str) and path:
+            main.add(path)
+            every.add(path)
+        extras = entry.get("extra_dictionaries")
+        if isinstance(extras, list):
+            every.update(p for p in extras if isinstance(p, str) and p)
+    return frozenset(main), frozenset(every)
+
+
+def _validate_app_entry(
+    entry: object,
+    *,
+    trusted_dictionaries: frozenset[str] = frozenset(),
+    trusted_extra_dictionaries: frozenset[str] = frozenset(),
+) -> dict:
     if not isinstance(entry, dict):
         raise HTTPException(status_code=400, detail="entry 必须是对象")
     unknown = set(entry) - _ALLOWED_APP_KEYS
@@ -130,11 +199,39 @@ def _validate_app_entry(entry: object, *, trusted_dictionaries: frozenset[str] =
         raise HTTPException(status_code=400, detail=f"不支持的字段: {sorted(unknown)}")
     if "profile" in entry:
         try:
-            _profile_from_spec(entry["profile"])
+            validate_profile_spec(entry["profile"])
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"profile 配置无效: {exc}")
+    if "sensitivity" in entry and (
+        not isinstance(entry["sensitivity"], str)
+        or entry["sensitivity"] not in SENSITIVITY_PRESETS
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"sensitivity 只能是 {'、'.join(sorted(SENSITIVITY_PRESETS))}",
+        )
+    if "scenario" in entry and (
+        not isinstance(entry["scenario"], str)
+        or entry["scenario"] not in SCENARIO_PRESETS
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail=f"scenario 只能是 {'、'.join(sorted(SCENARIO_PRESETS))}",
+        )
+    if "allow_auto_refill" in entry and not isinstance(entry["allow_auto_refill"], bool):
+        raise HTTPException(status_code=400, detail="allow_auto_refill 必须是 true 或 false")
+    if "upstream_model" in entry:
+        model = entry["upstream_model"]
+        if not isinstance(model, str) or not model.strip() or len(model) > _MAX_UPSTREAM_MODEL_CHARS:
+            raise HTTPException(status_code=400, detail="upstream_model 必须是非空文字")
+    if "proxy_upstreams" in entry:
+        _validate_proxy_upstreams(entry["proxy_upstreams"])
+    if "_comment" in entry and (
+        not isinstance(entry["_comment"], str) or len(entry["_comment"]) > _MAX_COMMENT_CHARS
+    ):
+        raise HTTPException(status_code=400, detail="_comment 必须是不超过 2000 字的文字")
     capabilities = entry.get("capabilities", [])
     if not isinstance(capabilities, list) or not set(capabilities) <= _CAPABILITIES:
         raise HTTPException(status_code=400, detail="capabilities 配置无效")
@@ -167,6 +264,10 @@ def _validate_app_entry(entry: object, *, trusted_dictionaries: frozenset[str] =
         # may bypass the data-dir confinement meant for arbitrary admin input.
         if not (isinstance(raw, str) and raw in trusted_dictionaries):
             out["dictionary"] = _safe_data_path(raw)
+    if "extra_dictionaries" in out:
+        out["extra_dictionaries"] = _validate_extra_dictionaries(
+            out["extra_dictionaries"], trusted_extra_dictionaries
+        )
     return out
 
 
@@ -223,6 +324,10 @@ def register_admin(
 
     register_agent_admin(app, registry, _audit)
 
+    from tuomin_gateway.service.admin_rules import register_rule_admin
+
+    register_rule_admin(app, registry, _audit)
+
     def _require_app(app_id: str) -> dict:
         entry = registry.get_app(app_id)
         if entry is None:
@@ -250,22 +355,58 @@ def register_admin(
 
     @app.put("/admin/apps/{app_id}")
     def put_app(app_id: str, entry: dict = Body(default={})) -> dict:
-        trusted = frozenset(
-            path
-            for known in registry.known_apps()
-            if known != app_id
-            and isinstance(path := (registry.get_app(known) or {}).get("dictionary"), str)
-            and path
-        )
-        validated = _validate_app_entry(entry, trusted_dictionaries=trusted)
-        _ensure_dictionary_file(validated.get("dictionary"))
-        registry.upsert_app(app_id, validated)
+        with registry.config_lock:
+            trusted, trusted_extras = _registry_dictionary_paths(registry, exclude=app_id)
+            validated = _validate_app_entry(
+                entry,
+                trusted_dictionaries=trusted,
+                trusted_extra_dictionaries=trusted_extras,
+            )
+            _ensure_dictionary_file(validated.get("dictionary"))
+            registry.upsert_app(app_id, validated)
         _audit("admin_app_upsert", app_id=app_id)
+        return {"app_id": app_id, "entry": _public_app_entry(registry.get_app(app_id) or {})}
+
+    @app.patch("/admin/apps/{app_id}")
+    def patch_app(app_id: str, patch: dict = Body(default={})) -> dict:
+        """Merge a partial entry; ``null`` removes that key. The merged entry
+        goes through the same validation as PUT. Keys the patch does not touch
+        (e.g. capability token hashes) are kept as stored."""
+        if not isinstance(patch, dict):
+            raise HTTPException(status_code=400, detail="entry 必须是对象")
+        with registry.config_lock:
+            current = _require_app(app_id)
+            merged = dict(current)
+            for key, value in patch.items():
+                if value is None:
+                    merged.pop(key, None)
+                else:
+                    merged[key] = value
+            # An untouched dictionary declaration is already loaded by this
+            # app, so it is not a new file access; a changed one is confined.
+            trusted, trusted_extras = _registry_dictionary_paths(registry, exclude=app_id)
+            if "dictionary" not in patch and isinstance(current.get("dictionary"), str):
+                trusted = trusted | {current["dictionary"]}
+            if "extra_dictionaries" not in patch and isinstance(current.get("extra_dictionaries"), list):
+                trusted_extras = trusted_extras | {
+                    p for p in current["extra_dictionaries"] if isinstance(p, str)
+                }
+            validated = _validate_app_entry(
+                merged,
+                trusted_dictionaries=trusted,
+                trusted_extra_dictionaries=trusted_extras,
+            )
+            if "dictionary" in patch:
+                _ensure_dictionary_file(validated.get("dictionary"))
+            registry.upsert_app(app_id, validated)
+        # Key names only: values (paths, upstream URLs, profiles) stay out of the audit.
+        _audit("admin_app_patch", app_id=app_id, keys=sorted(str(k) for k in patch))
         return {"app_id": app_id, "entry": _public_app_entry(registry.get_app(app_id) or {})}
 
     @app.delete("/admin/apps/{app_id}")
     def delete_app(app_id: str) -> dict:
-        deleted = registry.delete_app(app_id)
+        with registry.config_lock:
+            deleted = registry.delete_app(app_id)
         _audit("admin_app_delete", app_id=app_id, deleted=deleted)
         return {"deleted": deleted}
 

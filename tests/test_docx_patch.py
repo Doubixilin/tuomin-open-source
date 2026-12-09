@@ -112,7 +112,7 @@ def test_redact_refill_round_trip_text() -> None:
     [
         (paragraph(run("<ORG_999>")), {"<ORG_001>": "甲公司"}, "unknown_placeholder"),
         (paragraph(run("<ORG-1>")), {"<ORG_001>": "甲公司"}, "altered_placeholder"),
-        (paragraph(run("<ORG_") + run("001>")), {"<ORG_001>": "甲公司"}, "placeholder_split_across_runs"),
+        (paragraph(run("<ORG_") + run("999>")), {"<ORG_001>": "甲公司"}, "unknown_placeholder"),
     ],
 )
 def test_refill_blocks_unsafe_placeholders(body: str, values: dict[str, str], error: str) -> None:
@@ -120,6 +120,51 @@ def test_refill_blocks_unsafe_placeholders(body: str, values: dict[str, str], er
     assert result["status"] == "blocked"
     assert error in result["error_types"]
     assert "data" not in result
+
+
+def test_refill_restores_placeholder_split_across_runs() -> None:
+    bold = "<w:rPr><w:b/></w:rPr>"
+    italic = "<w:rPr><w:i/></w:rPr>"
+    body = paragraph(run("致 <ORG_", bold) + run("00", italic) + run("1> 收", italic)) + paragraph(run("<ORG_001>，再见"))
+    result = refill_docx(package(body), {"<ORG_001>": "甲公司"})
+    assert result["status"] == "ok"
+    assert result["restored_count"] == 2
+    assert "placeholder_split_across_runs" not in str(result)
+    # The value lands in the run where the placeholder starts (keeps its bold
+    # format); the rest of the placeholder is cut from the following runs and
+    # their other text is untouched.
+    assert texts(result["data"]) == ["致 甲公司", "", " 收", "甲公司，再见"]
+    assert [item.text for item in extract_paragraph_texts(result["data"])] == ["致 甲公司 收", "甲公司，再见"]
+    root = ET.fromstring(read_part(result["data"], "word/document.xml"))
+    runs = list(root.iter(f"{{{W}}}r"))
+    assert runs[0].find(f"{{{W}}}rPr/{{{W}}}b") is not None
+    assert runs[2].find(f"{{{W}}}t").get("{http://www.w3.org/XML/1998/namespace}space") == "preserve"
+
+
+def test_refill_blocks_placeholder_assembled_across_tracked_changes() -> None:
+    # A reviewer selected "1>" in <ORG_001> and typed "2>": the joined text
+    # reads <ORG_001>, but the accepted view is <ORG_002>. Never refill it.
+    body = (
+        "<w:p>" + run("合同方<ORG_00")
+        + '<w:del w:id="1" w:author="a"><w:r><w:delText>1&gt;</w:delText></w:r></w:del>'
+        + '<w:ins w:id="2" w:author="a"><w:r><w:t>2&gt;</w:t></w:r></w:ins></w:p>'
+    )
+    result = refill_docx(package(body), {"<ORG_001>": "甲公司", "<ORG_002>": "乙公司"})
+    assert result["status"] == "blocked"
+    assert result["error_types"] == ["placeholder_crosses_revision"]
+    assert result["diff"] == {"revision": [{"part": "word/document.xml", "paragraph": 0, "count": 1}]}
+    assert "data" not in result and "甲公司" not in str(result)
+
+
+def test_refill_inside_one_tracked_insertion_still_works() -> None:
+    body = (
+        "<w:p>" + run("合同方")
+        + '<w:ins w:id="2" w:author="a"><w:r><w:t>&lt;ORG_</w:t></w:r><w:r><w:t>001&gt;</w:t></w:r></w:ins>'
+        + '<w:del w:id="3" w:author="a"><w:r><w:delText>&lt;ORG_001&gt;</w:delText></w:r></w:del></w:p>'
+    )
+    result = refill_docx(package(body), {"<ORG_001>": "甲公司"})
+    assert result["status"] == "ok" and result["restored_count"] == 2
+    assert texts(result["data"]) == ["合同方", "甲公司", ""]
 
 
 def test_probe_blockers_and_field_warning() -> None:

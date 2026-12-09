@@ -191,16 +191,24 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
     <li><a href="#files">6. 文件脱敏</a></li>
     <li class="sub"><a href="#drop">拖放、右键与命令行</a></li>
     <li><a href="#refill">7. 回填还原</a></li>
-    <li><a href="#review">8. 核对与原值</a></li>
-    <li><a href="#dict">9. 本地词典</a></li>
-    <li><a href="#agents">10. 让 AI 工具直接调用</a></li>
+    <li class="sub"><a href="#answer">回答回填与变体写法确认</a></li>
+    <li><a href="#derived">8. 还原 AI 新做的文件</a></li>
+    <li class="sub"><a href="#derived-pick">候选任务怎么选</a></li>
+    <li class="sub"><a href="#derived-formats">支持的格式</a></li>
+    <li><a href="#review">9. 核对与原值</a></li>
+    <li><a href="#dict">10. 本地词典</a></li>
+    <li><a href="#agents">11. 让 AI 工具直接调用</a></li>
     <li class="sub"><a href="#workbuddy">聊天端点与 WorkBuddy</a></li>
-    <li><a href="#apps">11. 应用与档位</a></li>
-    <li><a href="#settings">12. 设置与快捷键</a></li>
-    <li><a href="#records">13. 记录</a></li>
-    <li><a href="#security">14. 安全与数据</a></li>
-    <li><a href="#faq">15. 常见问题</a></li>
-    <li><a href="#uninstall">16. 卸载</a></li>
+    <li><a href="#apps">12. 应用与档位</a></li>
+    <li><a href="#rules">13. 规则助手</a></li>
+    <li class="sub"><a href="#rules-ai">让 AI 帮我改</a></li>
+    <li class="sub"><a href="#rules-rollback">最近变更与回滚</a></li>
+    <li><a href="#settings">14. 设置与快捷键</a></li>
+    <li><a href="#records">15. 记录</a></li>
+    <li><a href="#security">16. 安全与数据</a></li>
+    <li><a href="#faq">17. 常见问题</a></li>
+    <li class="sub"><a href="#faq-new">新功能常见问题</a></li>
+    <li><a href="#uninstall">18. 卸载</a></li>
     <li><a href="#cheatsheet">附录：速查</a></li>
   </ol>
   <div class="theme-switch" role="group" aria-label="外观">
@@ -216,7 +224,7 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
   <p>把文字和文件里的单位名、人名、电话、账号、合同号等敏感信息，在你自己的电脑上换成 <span class="ph" style="background:rgba(255,255,255,.2);color:#fff">&lt;ORG_001&gt;</span> 这样的占位符，再交给 AI；拿回 AI 的回答后，同样在本机换回原文。</p>
   <div class="meta">适用版本：0.1.0（构建 20261024.5）· macOS 26.5 及以上，Apple 芯片 · 文中截图均来自真实界面，示例数据为虚构</div>
   <div class="chips">
-    <a href="#clipboard">3 步上手剪贴板</a><a href="#files">脱敏一个文件</a><a href="#agents">接入 Claude Code / Codex</a><a href="#dict">批量导入词典</a><a href="#faq">常见问题</a>
+    <a href="#clipboard">3 步上手剪贴板</a><a href="#files">脱敏一个文件</a><a href="#agents">接入 Claude Code / Codex</a><a href="#dict">批量导入词典</a><a href="#derived">还原 AI 做的 PPT</a><a href="#rules">规则助手</a><a href="#faq">常见问题</a>
   </div>
 </header>
 
@@ -260,13 +268,13 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
       <tr><td rowspan="7">工作台</td><td>开始</td><td>入口与剪贴板用法</td></tr>
       <tr><td>文本脱敏</td><td>粘贴一段文字，看脱敏前后对照（只预览，不保存对照表）</td></tr>
       <tr><td>文件脱敏</td><td>Word、Excel、PPT、PDF、文本等文件，可导出保留排版的脱敏文件</td></tr>
-      <tr><td>文件回填</td><td>把 AI 改过的脱敏文件还原成原文</td></tr>
+      <tr><td>文件回填</td><td>把 AI 改过的脱敏文件还原成原文；「AI 新做的文件」卡片还原 AI 新做的 Word、PPT、Excel、Markdown</td></tr>
       <tr><td>回答回填</td><td>把 AI 带占位符的回答还原成原文，包括 AI 工具通过 MCP 产生的「智能体会话」</td></tr>
       <tr><td>核对与原值</td><td>原文、脱敏结果、AI 回答、回填结果并排核对；查看占位符对照表</td></tr>
       <tr><td>记录</td><td>脱敏任务与调用账本（只有计数，不存正文）</td></tr>
-      <tr><td>接入</td><td>工具接入</td><td>一键把 Tuomin 接入 Claude Code、Codex 等 AI 工具；聊天端点；WorkBuddy 自定义模型</td></tr>
-      <tr><td rowspan="3">管理</td><td>本地词典</td><td>添加、批量导入、导出本单位专属名称；从脱敏结果学习</td></tr>
-      <tr><td>应用与档位</td><td>为不同工具建应用，选择脱敏档位</td></tr>
+      <tr><td>接入</td><td>工具接入</td><td>一键把 Tuomin 接入 Claude Code、Codex 等 AI 工具；Word / WPS 插件；聊天端点；WorkBuddy 自定义模型</td></tr>
+      <tr><td rowspan="3">管理</td><td>本地词典</td><td>添加、批量导入本单位专属名称；从脱敏结果学习</td></tr>
+      <tr><td>应用与档位</td><td>为不同工具建应用，选择脱敏档位；用「规则助手」调整哪些内容替换、哪些保留</td></tr>
       <tr><td>设置</td><td>剪贴板、快捷键、登录时启动、辅助功能权限</td></tr>
     </tbody>
   </table></div>
@@ -335,7 +343,7 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
   <figure><div class="frame"><img src="{{img:03-try}}" alt="文本脱敏页" loading="lazy" /></div><figcaption><b>图 5-1</b> 左侧红色是识别出的敏感信息；右侧是真正会发出去的内容。<span class="ph">&lt;PARTYA_001&gt;</span> 这类青色标签表示交易角色（甲方、乙方、担保人）。</figcaption></figure>
   <ul>
     <li><b>示例</b>：一键填入合同、投资、个人信息、诉讼等示例文本。</li>
-    <li><b>档位</b>：决定哪些类别被替换（见第 11 章）。勾选「全部档位」可看到所有场景、档位与敏感级。</li>
+    <li><b>档位</b>：决定哪些类别被替换（见第 12 章；想自己调整用第 13 章的规则助手）。勾选「全部档位」可看到所有场景、档位与敏感级。</li>
     <li><b>统计</b>：识别项、替换为占位符、不可逆泛化（例如金额换成区间，无法还原）、禁止外发的数量。</li>
   </ul>
   <div class="callout note"><b>这里只预览</b>文本脱敏不保存对照表，也不能回填。要回填，请用剪贴板或文件脱敏。</div>
@@ -353,7 +361,7 @@ footer { color: var(--muted); font-size: 13px; border-top: 1px solid var(--line)
       </ul>
     </li>
     <li>看<b>出站闸门</b>：绿色"通过"才表示可以交给在线 AI；红色会列出原因（例如含身份证号这类禁止外发的内容）。</li>
-    <li>点「保存脱敏文件…」或「保存脱敏文本…」选择保存位置。点「把识别出的名称加入词典…」可以让下次识别更稳（见 9.3）。</li>
+    <li>点「保存脱敏文件…」或「保存脱敏文本…」选择保存位置。点「把识别出的名称加入词典…」可以让下次识别更稳（见 10.3）。</li>
   </ol>
   <figure><div class="frame"><img src="{{img:04-files}}" alt="文件脱敏结果" loading="lazy" /></div><figcaption><b>图 6-1</b> 解析并脱敏的结果：出站闸门、检测器、各类别计数和脱敏后的文本。处理长文件时会出现「终止」按钮。</figcaption></figure>
   <h3>支持的格式</h3>
@@ -404,43 +412,190 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
 <section class="chapter" id="refill">
   <h2><span class="no">7</span>回填还原</h2>
   <p class="lead">对照表保存在本机，回填时只要选对"任务"，不需要口令或恢复包。文件任务可在一年内回填；剪贴板会话和智能体会话请在 24 小时内回填。</p>
-  <h3>文件回填</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>AI 交回来的是</th><th>用哪里还原</th></tr></thead>
+    <tbody>
+      <tr><td>一段文字回答（聊天窗口里复制出来的）</td><td>剪贴板 <span class="kbd">⌥⌘R</span>，或「回答回填」页（本章 7.2）</td></tr>
+      <tr><td><b>原来那份</b>脱敏文件，AI 只是改了改内容（同样是那份 .docx / .xlsx / .pptx，或脱敏文本 .md）</td><td>「文件回填」页上方的两张卡片（本章 7.1）</td></tr>
+      <tr><td>AI <b>新做的</b>一份文件，或者格式变了（Excel 变成 PPT、Word 变成 Markdown）</td><td>「文件回填」页下方的「AI 新做的文件」卡片（第 8 章）</td></tr>
+    </tbody>
+  </table></div>
+  <h3>7.1 文件回填</h3>
   <p>AI 把脱敏文件改写后发回来，在「文件回填」里选择改写后的文件和对应任务，点回填。原格式文件（docx/xlsx/pptx）回填后仍保留排版。</p>
   <figure class="medium"><div class="frame"><img src="{{img:05-refill}}" alt="文件回填" loading="lazy" /></div><figcaption><b>图 7-1</b> 文件回填：选择文件和脱敏时的任务。</figcaption></figure>
-  <h3>回答回填</h3>
+
+  <h3 id="answer">7.2 回答回填</h3>
   <ol class="steps">
-    <li>把 AI 的回答粘进文本框（或导入 .md / .txt）。</li>
-    <li>在「对应任务」里选脱敏时的那次任务。</li>
-    <li>点「本地回填」，下方显示还原后的回答和每个占位符的使用次数。</li>
+    <li>把 AI 的回答粘进文本框（或在「或导入文件」里选 .md / .txt）。</li>
+    <li>在「对应任务」里选脱敏时的那次任务。默认是最近一次；列表不是最新的就点「刷新」。</li>
+    <li>点「本地回填」，下方「回填后的回答」显示还原结果，并列出恢复条数和每个占位符的使用次数。点「保存回填结果…」可以存成文件。</li>
   </ol>
   <figure><div class="frame"><img src="{{img:06-answer}}" alt="回答回填" loading="lazy" /></div><figcaption><b>图 7-2</b> 回答回填：6 个占位符全部还原。</figcaption></figure>
-  <h3>智能体会话</h3>
-  <p>Claude Code、Codex 等 AI 工具通过 Tuomin 脱敏时（见第 10 章），每次对话是一个「智能体会话」。在「对应任务」下拉的「智能体会话」分组里，按时间选中对应的那一项即可还原 AI 的回答。</p>
-  <figure><div class="frame"><img src="{{img:06b-answer-agent}}" alt="智能体会话回填" loading="lazy" /></div><figcaption><b>图 7-3</b> 选择智能体会话回填 AI 工具产生的回答。</figcaption></figure>
-  <div class="callout note"><b>回填被阻断时</b>"未知占位符"通常是选错了任务；"占位符被改写"是 AI 改动了编号或括号（例如写成 <code>&lt;ORG 001&gt;</code>），修正后再回填。回答里一个占位符都没有时，会请你确认后再按原文返回。</div>
-  <div class="callout tip"><b>换电脑或长期归档</b>在「文件脱敏」页可以导出加密的恢复包（.tuominmap），回填页展开「改用恢复包文件」即可使用。日常在本机回填不需要它。</div>
+
+  <h4>AI 把占位符写走样了：变体写法确认</h4>
+  <p>AI 有时会把 <span class="ph">&lt;ORG_001&gt;</span> 写成 <code>＜ORG_001＞</code>、<code>【ORG_001】</code>、<code>&lt;org_001&gt;</code> 之类。只要还能确定是哪一个占位符，Tuomin 不会直接拦下，而是先停下来请你确认：</p>
+  <ol class="steps">
+    <li>点「本地回填」后，下方出现黄色提示："⚠ AI 改动了部分占位符的写法（全角括号 2 处、大小写 1 处）。这些写法能确定对应哪个占位符，但请先确认任务没选错，选错会还原成错误的原值。"括号里列出每种写法各有几处，叫法的含义见 <a href="#derived-variants">8.4 变体写法</a>。</li>
+    <li>先核对「对应任务」是不是这段回答所用的那次脱敏。</li>
+    <li>勾选「我已核对：按规范写法还原这些占位符」，再点旁边的「确认」。Tuomin 把这些写法改回标准占位符后一起还原。</li>
+  </ol>
+  <figure><div class="frame"><img src="{{img:06c-answer-normalized}}" alt="回答回填的变体写法确认" loading="lazy" /></div><figcaption><b>图 7-3</b> AI 的回答里有被改动过的占位符写法：先列出写法和处数，勾选确认后才还原。</figcaption></figure>
+  <div class="table-wrap"><table>
+    <thead><tr><th>回答回填时看到的提示</th><th>意思与处理</th></tr></thead>
+    <tbody>
+      <tr><td>⚠ AI 改动了部分占位符的写法（…）</td><td>能认出是哪个占位符，但写法不标准。核对任务后勾选「我已核对：按规范写法还原这些占位符」→「确认」。</td></tr>
+      <tr><td>⚠ 回答里没有引用任何占位符：可能选错了任务，或 AI 确实没有用到。</td><td>AI 的回答里一个占位符都没有。核对后勾选「我已核对：回答没有引用任何占位符，按原样输出」→「确认」，原文返回。两种情况同时出现时，确认框里会把两句话连在一起。</td></tr>
+      <tr><td>⛔ 回填被阻断：…未知占位符</td><td>回答里有不属于所选任务的占位符，通常是选错了任务或会话，换一个再试。</td></tr>
+      <tr><td>⛔ 回填被阻断：…占位符被改写</td><td>占位符被改得认不出是哪一个（例如编号被截断）。在回答里改回 <code>&lt;ORG_001&gt;</code> 这样的原样后再回填。</td></tr>
+      <tr><td>回答或任务已更换，请重新点击「本地回填」校验。</td><td>勾选确认之后又改了回答文字或换了任务，之前的确认作废，重新点「本地回填」。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="agent-session">7.3 智能体会话</h3>
+  <p>Claude Code、Codex 等 AI 工具通过 Tuomin 脱敏时（见第 11 章），每次对话是一个「智能体会话」。在「对应任务」下拉的「智能体会话」分组里，按时间选中对应的那一项即可还原 AI 的回答。</p>
+  <figure><div class="frame"><img src="{{img:06b-answer-agent}}" alt="智能体会话回填" loading="lazy" /></div><figcaption><b>图 7-4</b> 选择智能体会话回填 AI 工具产生的回答。</figcaption></figure>
+  <div class="callout tip"><b>换电脑或长期归档</b>在「文件脱敏」页可以导出加密的恢复包（.tuominmap），回填页展开「改用恢复包文件（换机或从备份恢复时）」即可使用。日常在本机回填不需要它。</div>
+</section>
+
+<section class="chapter" id="derived">
+  <h2><span class="no">8</span>还原 AI 新做的文件</h2>
+  <p class="lead">把脱敏后的材料交给 AI，AI 往往会据此<b>新做</b>一份文件：用脱敏的 Excel 台账做一份 PPT 汇报，用脱敏的合同写一份 Word 审查意见或 Markdown 摘要。只要里面的占位符还在，就能用当初那次脱敏的对照表在本机还原成真实名称，格式不必和原文件相同。</p>
+
+  <h3>8.1 什么时候用</h3>
+  <div class="cards">
+    <div class="c"><b>格式变了</b><span>交给 AI 的是 Excel，拿回来的是 PPT；交的是 Word，拿回来的是 Markdown。</span></div>
+    <div class="c"><b>是一份新文件</b><span>AI 根据材料写了汇报、纪要、审查意见，文件名、结构都和原文件不同。</span></div>
+    <div class="c"><b>AI 工具直接产出的文件</b><span>Claude Code、Codex 通过 Tuomin 脱敏后写出的文件，用对应的「智能体会话」还原。</span></div>
+  </div>
+  <div class="callout tip"><b>不是这种情况</b>AI 只是把<b>原来那份</b>脱敏文件改了改再发回来（同样的 .docx / .xlsx / .pptx），用第 7 章的「文件回填」；只有一段文字回答，用「回答回填」或剪贴板。</div>
+  <div class="callout note"><b>当初是用剪贴板脱敏的？</b>这里的候选只来自「文件脱敏」任务和 AI 工具的「智能体会话」。用剪贴板（<span class="kbd">⌥⌘D</span> 或"选中文字"三项）脱敏的内容不会出现在候选里，选完文件后会提示"本机没有找到对应的脱敏任务"，这不代表数据丢了。请打开 AI 做的文件，复制里面的文字，按 <span class="kbd">⌥⌘R</span> 回填剪贴板后粘回去。剪贴板会话的对照表 24 小时后清理。</div>
+
+  <h3>8.2 逐步操作</h3>
+  <ol class="steps">
+    <li>打开「文件回填」页，往下找到「AI 新做的文件（Word / PPT / Excel / Markdown 等）」卡片。</li>
+    <li>在「AI 做的文件」里选择 AI 给你的文件。Tuomin 先显示"正在读取文件…""正在查找含这些占位符的脱敏任务…"，然后列出候选任务。</li>
+    <li>看候选列表：每项显示文件名（或"智能体会话"）、脱敏时间和"命中 N 个占位符"。标着<b>「推荐」</b>的一项已替你选好，上方提示"文件里有 N 个占位符。已选中推荐的任务，核对无误后点「还原」。"请核对文件名和时间是不是你当初交给 AI 的那一份；没有推荐时，自己点选一项。</li>
+    <li>点「还原」（处理中按钮显示"处理中…"）。
+      <ul>
+        <li>如果出现黄色提示，说明 AI 改动了占位符的写法，或者文件里没有引用占位符。看清楚后勾选下面的确认框，再点「确认并还原」（见 8.4）。</li>
+        <li>如果出现红色 ⛔ 提示，说明这份文件不能还原，按 8.5 的说明处理。</li>
+      </ul>
+    </li>
+    <li>还原成功后，下方显示「恢复条数」「修复的写法」「保存为」，并提示"还原完成，点「保存还原文件…」保存"。点「保存还原文件…」选择位置，文件名是 <code>原名（还原）.pptx</code> 这样的形式。</li>
+    <li>打开还原后的文件检查一遍，尤其是 PPT（见 8.7）。</li>
+  </ol>
+  <figure><div class="frame"><img src="{{img:05b-refill-derived}}" alt="AI 新做的文件：候选任务与推荐" loading="lazy" /></div><figcaption><b>图 8-1</b> 选中 AI 做的文件后，自动列出含这些占位符的脱敏任务，「推荐」项已选中；下方是变体写法的确认提示。</figcaption></figure>
+
+  <h3 id="derived-pick">8.3 候选任务怎么选</h3>
+  <p>占位符是按每次脱敏分别编号的：同一个 <span class="ph">&lt;ORG_001&gt;</span>，在上周那份台账里可能是一家单位，在今天这份合同里是另一家。所以还原前必须选对"这份文件是根据哪一次脱敏的材料做的"。选完文件后，候选区可能出现下面几种情况：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>你看到的</th><th>意思</th><th>怎么做</th></tr></thead>
+    <tbody>
+      <tr><td>一项带「推荐」，已选中</td><td>只有一次脱敏能完整对上这些占位符；或者有几次都能对上，但它们给这些占位符记的原值完全相同（例如同一份台账脱敏了两次），这时推荐最新的那次。</td><td>核对文件名和时间，直接点「还原」。</td></tr>
+      <tr><td>⚠ 有多个任务都含这些占位符且原值不同，选错会还原成错误的原值，请确认是哪一次脱敏。</td><td>有几次脱敏都能对上，但同一个占位符在它们里面代表的原文不一样。Tuomin 不替你选。</td><td>按文件名和时间判断。拿不准就回到和 AI 的对话里，看当时上传的是哪个文件、哪天上传的。</td></tr>
+      <tr><td>某项是灰的、点不了，后面写"另有 N 个不属于这次脱敏"</td><td>这次脱敏只能对上文件里的一部分占位符。</td><td>选别的完整项；如果全是灰的，见下一行。</td></tr>
+      <tr><td>⚠ 没有哪一次脱敏包含文件里的全部占位符，文件可能混用了多次脱敏的结果。</td><td>AI 同时用了好几次脱敏的材料。目前不支持把几次脱敏合并还原。</td><td>把这些材料放进同一次脱敏（例如合成一个文件后再脱敏），重新交给 AI；或者让 AI 每次只用同一次脱敏的内容。</td></tr>
+      <tr><td>文件里没有找到占位符。</td><td>AI 可能把占位符删掉了，或者改得完全认不出了。</td><td>请 AI 保留 <code>&lt;ORG_001&gt;</code> 这样的占位符原样重新生成。</td></tr>
+      <tr><td>文件里有 N 个占位符，但本机没有找到对应的脱敏任务（映射可能已过期或被删除）。</td><td>最常见的原因是：<b>当初是用剪贴板（或"选中文字"三项）脱敏的</b>，这类剪贴板会话本来就不在候选里，数据并没有丢。其他原因：那次脱敏的对照表不在这台电脑上，可能超过保留期、任务被删除，或者是在别的电脑上脱敏的。</td><td>剪贴板脱敏的：打开 AI 做的文件，复制里面的文字，按 <span class="kbd">⌥⌘R</span> 回填剪贴板后粘回去（剪贴板会话的对照表 24 小时后清理）。其他情况：如果当时导出过恢复包，展开页面上方「改用恢复包文件」，选恢复包并填口令后再还原。</td></tr>
+      <tr><td>已选择恢复包：将用恢复包还原，不需要选任务。</td><td>上方已经选了恢复包，候选列表隐藏。</td><td>直接点「还原」。不想用恢复包时，在上方清掉恢复包文件。</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout danger"><b>选错任务会还原成错误的原值</b>Tuomin 能保证"不认识的占位符一律拦下"，但当两次脱敏都认识这些占位符时，它无法替你判断哪次才对。看到"原值不同"的提示一定要确认，不要随手选第一项。用 AI 工具（Claude Code、Codex 等）通过 Tuomin 脱敏时，对应的「智能体会话」也会出现在候选里，选法相同。</div>
+
+  <h3 id="derived-variants">8.4 变体写法：确认后再还原</h3>
+  <p>AI 有时会把占位符写走样。只要还能确定是哪一个占位符，Tuomin 会先停下来，用黄色提示列出改动，例如"⚠ AI 改动了部分占位符的写法（全角括号 2 处、转义符 1 处）。这些写法能确定对应哪个占位符，但请先确认任务没选错，选错会还原成错误的原值。"提示里的叫法对应下面这些写法：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>提示里的叫法</th><th>AI 写成的样子</th><th>常见原因</th></tr></thead>
+    <tbody>
+      <tr><td>HTML 实体</td><td><code>&amp;lt;ORG_001&amp;gt;</code></td><td>AI 把网页源码里的写法带进了 Markdown 或文本</td></tr>
+      <tr><td>转义符</td><td><code>\&lt;ORG\_001\&gt;</code></td><td>Markdown 文件里常见</td></tr>
+      <tr><td>全角括号</td><td><code>＜ORG_001＞</code>、<code>&lt;ＯＲＧ＿００１&gt;</code></td><td>中文输入法</td></tr>
+      <tr><td>零宽字符</td><td>看起来是 <code>&lt;ORG_001&gt;</code>，中间却夹着看不见的字符</td><td>从网页、聊天窗口复制</td></tr>
+      <tr><td>空格</td><td><code>&lt; ORG_001 &gt;</code>、<code>&lt;ORG_ 001&gt;</code></td><td>排版时自动加空格</td></tr>
+      <tr><td>大小写</td><td><code>&lt;org_001&gt;</code></td><td>AI 改了大小写</td></tr>
+      <tr><td>分隔符</td><td><code>&lt;ORG-001&gt;</code>、<code>&lt;ORG001&gt;</code></td><td>下划线被换成横线或省掉</td></tr>
+      <tr><td>括号</td><td><code>【ORG_001】</code>、<code>[ORG_001]</code>、<code>《ORG_001》</code>、<code>「ORG_001」</code>、<code>{ORG_001}</code></td><td>AI 换了括号</td></tr>
+      <tr><td>缺尖括号</td><td><code>ORG_001</code></td><td>尖括号被删掉（只在能对上所选任务时才算）</td></tr>
+    </tbody>
+  </table></div>
+  <ol class="steps">
+    <li>先核对选中的任务没错。</li>
+    <li>勾选确认框。确认框的文字说明你在确认什么：
+      <ul>
+        <li>"我已核对：按规范写法还原这些占位符"——把上面这些写法改回标准占位符后一起还原；</li>
+        <li>"我已核对：文件没有引用任何占位符，按原样输出"——文件里一个占位符都没用到（可能选错了任务，或 AI 确实没用到），确认后原样输出；</li>
+        <li>两种情况同时出现时，两句话用分号连在一起，一次确认。</li>
+      </ul>
+    </li>
+    <li>点「确认并还原」。如果勾选之后又换了文件或任务，会提示"文件或任务已更换，请重新点击「还原」校验。"，重新点「还原」即可。</li>
+  </ol>
+
+  <h3 id="derived-blocked">8.5 被拦下（⛔）时</h3>
+  <p>下面这些情况不会输出任何文件，提示下方还会列出出问题的位置（只有占位符和位置，不显示原值）：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>提示</th><th>怎么处理</th></tr></thead>
+    <tbody>
+      <tr><td>文件里有不属于所选任务的占位符，可能选错了任务，或文件混用了多次脱敏的结果。</td><td>换一个任务；如果确实混用了多次脱敏，见 8.3。</td></tr>
+      <tr><td>文件里有像占位符、却认不出对应哪一个的写法（可能被 AI 改坏了）。</td><td>在文件里找到这些位置，改回 <code>&lt;ORG_001&gt;</code> 这样的原样后重试。</td></tr>
+      <tr><td>占位符位于只读结构中（如公式或数据透视表），无法还原。</td><td>在 Excel 里把这些地方改成普通文字后重试。</td></tr>
+      <tr><td>有占位符横跨 Word 的修订记录（一部分被删除、一部分是插入的），无法确定原本是哪一个。</td><td>在 Word 里「接受」或「拒绝」这些修订后重试。</td></tr>
+      <tr><td>请把文件另存为 UTF-8 编码后再试</td><td>文本文件（Markdown、CSV 等）不是 UTF-8 编码。用文本编辑器或 Excel「另存为」选 UTF-8 后重试。</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout safe"><b>不会给你"半成品"</b>Tuomin 要么全部还原，要么整份拦下并说明原因，不会输出"一部分还原了、一部分还是占位符或还原错了"的文件。</div>
+
+  <h3 id="derived-formats">8.6 支持的格式</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>AI 给的文件</th><th>能否还原</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>Word .docx</td><td>✓</td><td>正文、表格、页眉页脚、批注、脚注、文本框；占位符被加粗、改颜色等格式拆成几段的也能还原，保留原来的格式</td></tr>
+      <tr><td>PowerPoint .pptx</td><td>✓</td><td>文本框、表格、备注、图表和图表里的数据</td></tr>
+      <tr><td>Excel .xlsx</td><td>✓</td><td>单元格、批注、图表</td></tr>
+      <tr><td>Markdown、txt、csv、tsv、json、yaml、xml</td><td>✓</td><td>需要 UTF-8 编码</td></tr>
+      <tr><td>网页 .html / .htm</td><td>✓</td><td>原值会按网页规则写入，显示正常</td></tr>
+      <tr><td>PDF、图片（png、jpg 等）</td><td>✗</td><td>提示"PDF 和图片里的文字没法按原版式还原，请让 AI 输出 Word、PPT、Excel 或 Markdown 再导入。"</td></tr>
+      <tr><td>旧格式 .doc / .xls / .ppt</td><td>✗</td><td>提示"这是旧版 Office 文件，请先另存为 docx / xlsx / pptx 再导入。"用 Word / Excel / PowerPoint（或 WPS）另存后再选</td></tr>
+    </tbody>
+  </table></div>
+  <p>文件选择框里一般只能选中可以还原的格式。<b>PDF 为什么不行</b>：PDF 和图片里的文字已经按位置"画"死了，把 9 个字符的占位符换成二十多个字的单位全称，原来的版面放不下，也没法可靠地改写；所以请让 AI 先给可编辑的 Word、PPT、Excel 或 Markdown，还原后需要 PDF 再自己导出。</p>
+
+  <h3 id="derived-check">8.7 还原后请检查</h3>
+  <p>还原成功时，结果区可能出现下面的黄色提醒：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>提醒</th><th>意思与处理</th></tr></thead>
+    <tbody>
+      <tr><td>第 3、7 页文字变长较多，可能超出文本框，请打开检查</td><td>PPT 专有。原值通常比占位符长得多（<span class="ph">&lt;ORG_001&gt;</span> 只有 9 个字符，换回去可能是二十多个字的单位全称），这些页的文本框可能放不下、文字跑出框外或盖住别的内容。打开 PPT 逐页检查，必要时缩小字号或拉大文本框。</td></tr>
+      <tr><td>还原后仍有 N 处像占位符的文字，请检查</td><td>还原后的文件里还有长得像占位符的文字。打开文件搜一下 <code>&lt;</code> 或 <code>_0</code>，看是 AI 写的其他内容，还是漏掉的占位符。</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>没有提醒也建议整体翻一遍：Word 表格列宽、Excel 列宽也可能需要调整。</li>
+    <li>「修复的写法」一栏列出这次按规范写法修复了哪些变体，例如"全角括号 2 处"。</li>
+    <li>Tuomin 只把占位符换回原值，不检查 AI 写的数字、结论是否正确，内容请自行核对。</li>
+  </ul>
+  <div class="callout tip"><b>让 AI 一次做对</b>把脱敏材料交给 AI 时可以附一句："文件里 &lt;ORG_001&gt; 这类占位符请原样保留，不要改括号、编号或大小写，也不要翻译；请输出 Word、PPT、Excel 或 Markdown 文件，不要输出 PDF 或图片。"</div>
 </section>
 
 <section class="chapter" id="review">
-  <h2><span class="no">8</span>核对与原值</h2>
+  <h2><span class="no">9</span>核对与原值</h2>
   <p class="lead">发出去之前最后检查一遍：原文、脱敏结果、AI 回答、回填结果并排对照；需要时显示占位符对应的原值。</p>
-  <figure><div class="frame"><img src="{{img:07-preview}}" alt="核对与原值" loading="lazy" /></div><figcaption><b>图 8-1</b> 选中任务后点「显示所选任务的原值」，下方出现占位符与原值的对照表。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:07-preview}}" alt="核对与原值" loading="lazy" /></div><figcaption><b>图 9-1</b> 选中任务后点「显示所选任务的原值」，下方出现占位符与原值的对照表。</figcaption></figure>
   <div class="callout danger"><b>敏感区域</b>对照表显示的是真实原值。离开页面、切换窗口或 90 秒无操作会自动锁定，内容不写入任何缓存或日志。请勿截图或转发。</div>
 </section>
 
 <section class="chapter" id="dict">
-  <h2><span class="no">9</span>本地词典</h2>
+  <h2><span class="no">10</span>本地词典</h2>
   <p class="lead">规则能识别电话、证件、账号这类有固定格式的信息；单位、客户、项目的名称和简称，最可靠的办法是放进词典。</p>
-  <h3>9.1 添加与管理词条</h3>
+  <h3>10.1 添加与管理词条</h3>
   <p>在「词典所属应用」里选应用（默认「本机工作台」，剪贴板和文件脱敏都用它），填写名称、类型、别名和风险等级后点「添加」。同一实体的简称写在别名里，回填时按你当时的写法还原。</p>
-  <figure><div class="frame"><img src="{{img:10c-dict-entries}}" alt="词条列表" loading="lazy" /></div><figcaption><b>图 9-1</b> 词条列表，可导出 CSV / JSON。导出文件含原值，请妥善保存。</figcaption></figure>
-  <h3>9.2 批量导入</h3>
+  <figure><div class="frame"><img src="{{img:10c-dict-entries}}" alt="词条列表" loading="lazy" /></div><figcaption><b>图 10-1</b> 词条列表，可导出 CSV / JSON。导出文件含原值，请妥善保存。</figcaption></figure>
+  <h3>10.2 批量导入</h3>
   <ol class="steps">
     <li>「来源」选粘贴文本、选择文件（CSV / Excel .xlsx / 导出的 JSON）或「从其他应用复制」。</li>
     <li>粘贴时每行一个：<code>名称,类型,别名|别名,风险</code>，后三项可以省略；只写名称时，在「缺省类型」里选类型。</li>
     <li>点「预览」，逐行查看结果；确认没问题后点「确认导入」，只有没问题的行会写入。</li>
   </ol>
-  <figure><div class="frame"><img src="{{img:10-dict-import}}" alt="批量导入预览" loading="lazy" /></div><figcaption><b>图 9-2</b> 导入预览：新增、合并别名、未通过质量检查（单个字"市"会误伤正文，被拦下）。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:10-dict-import}}" alt="批量导入预览" loading="lazy" /></div><figcaption><b>图 10-2</b> 导入预览：新增、合并别名、未通过质量检查（单个字"市"会误伤正文，被拦下）。</figcaption></figure>
   <div class="table-wrap"><table>
     <thead><tr><th>类型写法</th><th>含义</th></tr></thead>
     <tbody>
@@ -452,21 +607,24 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
       <tr><td>其他大写英文，如 <code>CONTRACT_ID</code></td><td>自定义类别</td></tr>
     </tbody>
   </table></div>
-  <p>Excel / CSV 第一行可以写表头「名称、类型、别名、风险」（顺序不限），没有表头时按这个顺序读取。风险等级可写 low / medium / high / critical 或 低 / 中 / 高 / 极高，默认 high。</p>
-  <h3>9.3 从脱敏结果学习</h3>
+  <p>Excel / CSV 第一行可以写表头「名称、类型、别名、风险」（顺序不限），没有表头时按这个顺序读取。风险等级可写 low / medium / high / critical 或 低 / 中 / 高 / 极高，默认 high。导入预览里每行的结果有：新增、合并别名、已存在、错误、未通过质量检查。</p>
+  <h3>10.3 从脱敏结果学习</h3>
   <p>选一次文件脱敏或智能体会话，点「查找新名称」，列出本次识别出、词典里还没有的单位、人名、地址等。勾选、调整类型后点「加入词典」。文件脱敏完成后，点「把识别出的名称加入词典…」会直接跳到这里。</p>
-  <figure><div class="frame"><img src="{{img:10b-dict-learn}}" alt="从脱敏结果学习" loading="lazy" /></div><figcaption><b>图 9-3</b> 从一次文件脱敏中找到 3 个词典里还没有的名称。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:10b-dict-learn}}" alt="从脱敏结果学习" loading="lazy" /></div><figcaption><b>图 10-3</b> 从一次文件脱敏中找到 3 个词典里还没有的名称。</figcaption></figure>
+
+  <h3 id="dict-export">10.4 导出词典</h3>
+  <p>在「词条」卡片点「导出 CSV」或「导出 JSON」，选择保存位置，可用于备份或交给同事导入。导出的文件里是真实名称，请妥善保存。</p>
 </section>
 
 <section class="chapter" id="agents">
-  <h2><span class="no">10</span>让 AI 工具直接调用</h2>
+  <h2><span class="no">11</span>让 AI 工具直接调用</h2>
   <p class="lead">在 Claude Code、Codex、Cursor、Claude Desktop、WorkBuddy 的对话里，让 AI 先调用 Tuomin 脱敏，再处理材料。</p>
-  <figure><div class="frame"><img src="{{img:09-agents}}" alt="AI 工具一键接入" loading="lazy" /></div><figcaption><b>图 10-1</b> 「工具接入」页：每个客户端一张卡片，写入后显示"已接入"；下方是自检结果。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:09-agents}}" alt="AI 工具一键接入" loading="lazy" /></div><figcaption><b>图 11-1</b> 「工具接入」页：每个客户端一张卡片，写入后显示"已接入"；下方是自检结果。</figcaption></figure>
   <ol class="steps">
     <li>打开「工具接入」，找到你用的客户端，点「写入」。支持 skill 的客户端会同时安装 <code>tuomin-guard</code> skill（教 AI 正确使用脱敏、不碰占位符）。</li>
     <li>点「自检」，四步全部打勾即说明配置可用。</li>
     <li>按卡片上的提示重启客户端。之后在对话里说"先用 tuomin 脱敏这段材料再分析"即可。</li>
-    <li>AI 的回答里有占位符时，到「回答回填」选择对应的「智能体会话」还原（见 7 章）。</li>
+    <li>AI 的回答里有占位符时，到「回答回填」选择对应的「智能体会话」还原（见 <a href="#agent-session">7.3</a>）。</li>
   </ol>
   <div class="table-wrap"><table>
     <thead><tr><th>客户端</th><th>写入位置</th><th>Skill</th><th>生效方式</th></tr></thead>
@@ -486,6 +644,20 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
     <li><b>更换凭证</b>：随时可以更换智能体凭证，已接入的客户端无需改动。</li>
   </ul>
 
+  <h3 id="office-addin">Word / WPS 插件</h3>
+  <p>「工具接入」页的「Word / WPS 插件」卡片可以把 Tuomin 侧栏装进 Word 或 WPS 文字：在文档里直接脱敏当前文档、逐项查看并关闭单项、定位原文、还原，不用导出再导入。</p>
+  <ol class="steps">
+    <li>在卡片里找到 Word 或 WPS，点「安装」。</li>
+    <li>完全退出并重新打开 Word / WPS（它们只在启动时读取插件），从插件入口打开 Tuomin 侧栏。第一次打开有分步指引。</li>
+    <li>点「脱敏当前文档」。列表按类型列出每一项和出现次数；点一项定位到原文，关掉开关的项会还原成原文并记住。</li>
+    <li>拿回 AI 改过的文档后，在同一个侧栏点「还原当前文档」。</li>
+  </ol>
+  <ul>
+    <li>使用时 Tuomin 需要在运行：侧栏页面和接口都由本机 Tuomin 提供。Tuomin 换了端口后，启动时会自动更新已安装的插件，重开一次 Word / WPS 即可。</li>
+    <li>切换到另一份文档时，侧栏会改为显示这份文档自己的脱敏记录。</li>
+    <li>插件已在 macOS 的 WPS 中使用过；Word 以及 Windows、Linux 上的 WPS 还没有在真实软件中验证。遇到问题可以在卡片里「移除」。</li>
+  </ul>
+
   <h3 id="workbuddy">聊天端点与 WorkBuddy 自定义模型</h3>
   <p>另一种接法是把 Tuomin 当成"模型地址"：客户端照常发请求，Tuomin 在中间脱敏、转发给真正的模型，再把回答还原。每个应用有三个端点：</p>
   <div class="table-wrap"><table>
@@ -496,16 +668,16 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
       <tr><td>auto</td><td>全程自动还原，使用体验与直连模型相同</td><td>日常使用</td></tr>
     </tbody>
   </table></div>
-  <figure><div class="frame"><img src="{{img:09b-endpoints}}" alt="各应用的聊天端点" loading="lazy" /></div><figcaption><b>图 10-2</b> 各应用的聊天端点，端点里不含凭证。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:09b-endpoints}}" alt="各应用的聊天端点" loading="lazy" /></div><figcaption><b>图 11-2</b> 各应用的聊天端点，端点里不含凭证。</figcaption></figure>
   <p><b>WorkBuddy</b> 可以用向导一步完成：在下方「一键创建」新建项目应用（填上游模型地址与模型，默认 DeepSeek），选中它，填写上游 API key，点「生成并写入 WorkBuddy」，再点「校验」。WorkBuddy 会自动重载，模型下拉里选「&lt;应用&gt;·脱敏·无感回填」即可。</p>
-  <figure><div class="frame"><img src="{{img:09c-workbuddy}}" alt="WorkBuddy 接入向导" loading="lazy" /></div><figcaption><b>图 10-3</b> WorkBuddy 向导：确认网关、预览将写入的三个条目。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:09c-workbuddy}}" alt="WorkBuddy 接入向导" loading="lazy" /></div><figcaption><b>图 11-3</b> WorkBuddy 向导：确认网关、预览将写入的三个条目。</figcaption></figure>
   <div class="callout note"><b>只有配置了上游模型的应用才能接入</b>首次启动自带的「本机工作台」「剪贴板」是给文件和剪贴板用的，没有上游模型，下拉里会显示为不可接入。API key 只写进 WorkBuddy 自己的配置，不进 Tuomin、不进日志。</div>
 </section>
 
 <section class="chapter" id="apps">
-  <h2><span class="no">11</span>应用与档位</h2>
+  <h2><span class="no">12</span>应用与档位</h2>
   <p class="lead">每个接入的工具对应一个"应用"，决定用哪本词典、脱敏有多严格。桌面使用一般用默认的「本机工作台」即可。</p>
-  <figure><div class="frame"><img src="{{img:11-apps}}" alt="应用与档位" loading="lazy" /></div><figcaption><b>图 11-1</b> 应用列表与新建应用。新应用会自动获得一本空词典。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:11-apps}}" alt="应用与档位" loading="lazy" /></div><figcaption><b>图 12-1</b> 「应用与档位」页：顶部是规则助手（见第 13 章），下方是新建或更新应用与已有应用列表。新应用会自动获得一本空词典。</figcaption></figure>
   <div class="table-wrap"><table>
     <thead><tr><th>档位</th><th>效果</th></tr></thead>
     <tbody>
@@ -517,11 +689,195 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
     </tbody>
   </table></div>
   <p>部分档位会把金额换成区间、把地址概括到省市（"不可逆泛化"），这些内容回填时无法还原；需要完整回填时请用「通用」。</p>
+  <p>想自己决定哪些内容替换、哪些保留明文（例如让 AI 看到金额和日期），用页面顶部的「规则助手」，见第 13 章。用规则助手改过的应用，在应用列表的「档位/敏感级」一栏显示为"规则助手"。之后如果在「新建或更新应用」里给它改敏感级，会先问"该应用使用自定义规则，改敏感级会替换它，继续？"，确认后规则助手写入的规则被替换。</p>
+</section>
+
+<section class="chapter" id="rules">
+  <h2><span class="no">13</span>规则助手：自己决定哪些内容保留明文</h2>
+  <p class="lead">档位是现成的套餐。如果你希望 AI 能看到金额、日期这类业务数据来做分析，同时仍然看不出是哪家单位，就用「应用与档位」页顶部的「规则助手」。它的思路是<b>断开"单位"和"数据"的关联</b>：单位、人名、编号、联系方式一律替换，只把你需要的业务数据留成明文。任何改动都要先预览、确认后才生效，改错了可以回滚。</p>
+
+  <h3>13.1 什么时候用</h3>
+  <div class="cards">
+    <div class="c"><b>要 AI 算数</b><span>让 AI 汇总金额、比较费率、排工期，金额和日期被换成占位符就没法算。</span></div>
+    <div class="c"><b>公开信息不必藏</b><span>法院名称、法律法规、政府机关这类公开内容保留，AI 的法律分析更准确。</span></div>
+    <div class="c"><b>某类内容要更严</b><span>反过来，也可以把某些类别改成"替换并禁止外发"，含这类内容的请求一律不让发出。</span></div>
+  </div>
+  <div class="callout tip"><b>不确定就别改</b>默认的「通用」档位把识别到的全部替换，最安全。只有确实需要 AI 看到某类数据时才放宽，并且只放宽那一类。</div>
+
+  <h3>13.2 先认识几个词</h3>
+  <div class="table-wrap"><table>
+    <thead><tr><th>处理方式</th><th>意思</th></tr></thead>
+    <tbody>
+      <tr><td>替换</td><td>换成占位符，回填时还原。</td></tr>
+      <tr><td>保留明文</td><td>原样发给 AI。</td></tr>
+      <tr><td>替换并禁止外发</td><td>同样换成占位符，并且含这类内容的请求被标记为禁止外发（出站闸门不通过）。</td></tr>
+      <tr><td>视风险而定</td><td>现有档位按风险等级决定，有的替换、有的保留。经规则助手改过后会明确成"替换"或"保留明文"。</td></tr>
+    </tbody>
+  </table></div>
+  <p>规则助手把可识别的内容分成六个"维度"：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>维度</th><th>包含</th><th>能否保留明文</th></tr></thead>
+    <tbody>
+      <tr><td>主体</td><td>单位名称、交易对手单位、客户、人名、项目名称、部门名称</td><td>能，但放宽时有醒目警告</td></tr>
+      <tr><td>能反查主体的标识</td><td>统一社会信用代码、银行账号、电话与邮箱、身份证号</td><td>能，但放宽时有醒目警告</td></tr>
+      <tr><td>锁定</td><td>密钥与口令、内部系统地址</td><td><b>不能</b>，只能替换或禁止外发</td></tr>
+      <tr><td>业务数据</td><td>金额、日期、费率与折扣、合同编号、招标编号、具体地址、地块编号、职务</td><td>能，模板里可勾选</td></tr>
+      <tr><td>公开信息</td><td>法院名称、仲裁机构、法律法规、公开地名、政府机关</td><td>能，模板里可勾选</td></tr>
+      <tr><td>内部判断</td><td>内部意见、法律策略、风险判断、谈判底线、谈判策略、谈判立场、内部流程</td><td>能（只能通过 AI 草案调整）</td></tr>
+    </tbody>
+  </table></div>
+  <p>把鼠标停在某一项上，会显示它的提示，例如合同编号"编号前缀常是单位缩写，保留可能反查单位"、具体地址"具体地址能定位单位"。</p>
+
+  <h3 id="rules-target">13.3 第一步：选「规则作用于」</h3>
+  <p>卡片顶部的「规则作用于」下拉决定这次改哪一块，右边的"涉及应用：……"列出会一起改动的应用。下面的「现在的规则」按维度列出每类内容当前的处理方式，例如"金额：替换"；几个应用不一样时写"（各应用不一致）"。</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>选项</th><th>影响范围</th></tr></thead>
+    <tbody>
+      <tr><td>文件工作台与剪贴板</td><td>文件脱敏、剪贴板与选中即脱敏（「本机工作台」「剪贴板」两个应用一起改）。Finder 右键和拖放的文件脱敏也按这里的规则，词典仍来自「词典来源」；在「文件脱敏」页另选了别的应用时，按所选应用的规则。</td></tr>
+      <tr><td>AI 工具（MCP 智能体）</td><td>Claude Code、Codex 等通过「工具接入」调用的脱敏。</td></tr>
+      <tr><td>应用：某某</td><td>你自己建的其他应用，例如 WorkBuddy 的项目应用。</td></tr>
+    </tbody>
+  </table></div>
+  <p>如果显示"该目标有应用的规则配置无效，暂时不能调整。请先在下方应用列表里修复（例如重新选择敏感级）后再用规则助手。"，先到下方「新建或更新应用」里给那个应用重新选一次敏感级。</p>
+
+  <h3 id="rules-template">13.4 方式一：只断开单位关联（模板）</h3>
+  <p>适合大多数人：不用写任何东西，勾几个框就行。单位、人名、编号、联系方式和内部判断一律替换；你只决定「业务数据」「公开信息」两组里哪些保留明文。</p>
+  <ol class="steps">
+    <li>在「方式一：只断开单位关联」里，勾选要<b>保留明文</b>的项目。默认已勾选金额、日期、费率与折扣，以及法院名称、仲裁机构、法律法规、公开地名、政府机关；合同编号、招标编号、具体地址、地块编号、职务默认不勾（仍替换）。</li>
+    <li>点「预览」。下方出现「预览：改动对照」（如何看懂见 <a href="#rules-preview">13.5</a>）。</li>
+    <li>需要的话在「试跑」里贴一段文字对比效果（13.6）。</li>
+    <li>逐项勾选标红行的「确认」，点「确认生效」（13.8）。</li>
+  </ol>
+  <figure><div class="frame"><img src="{{img:11b-rules-template}}" alt="规则助手模板预览" loading="lazy" /></div><figcaption><b>图 13-1</b> 勾选模板后点「预览」：改动对照表里放宽项标红，每行左侧有「确认」勾选框。</figcaption></figure>
+  <p>预览之后再改勾选，之前的预览会作废，需要重新点「预览」。</p>
+
+  <h3 id="rules-preview">13.5 看懂「预览：改动对照」</h3>
+  <ul>
+    <li><b>第一行</b>：例如"来源：模板 · 作用于：文件工作台与剪贴板 · 共 8 处变化"。来源可能是 模板 / AI 草案。</li>
+    <li><b>放宽提示</b>：有放宽时，表格上方写"有 N 项放宽（标红）：放宽后这些信息会以明文发给 AI。请逐项勾选"确认"，全部勾选后才能生效。"</li>
+    <li><b>表格</b>：列是（确认）、项目、维度、改前、改后、变化。只列有变化的项目，放宽项排在最前面。</li>
+  </ul>
+  <div class="table-wrap"><table>
+    <thead><tr><th>「变化」一栏</th><th>意思</th><th>要不要确认</th></tr></thead>
+    <tbody>
+      <tr><td>放宽（标红）</td><td>原来替换（或禁止外发），改后保留明文；或者检测与防护的某个开关被关掉</td><td>要，逐行勾选「确认」</td></tr>
+      <tr><td>收紧</td><td>原来保留明文，改后替换或禁止外发</td><td>不用</td></tr>
+      <tr><td>调整</td><td>在"替换"和"替换并禁止外发"之间切换</td><td>不用</td></tr>
+    </tbody>
+  </table></div>
+  <p>有些行下面带一句红色警告，请读完再确认：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>警告</th><th>出现在</th></tr></thead>
+    <tbody>
+      <tr><td>放宽后真实的单位、人员或其标识会以明文发给 AI，可直接反查到主体，与"断开主体与数据的关联"的做法相反，请确认确有必要</td><td>主体、能反查主体的标识两个维度被放宽时</td></tr>
+      <tr><td>目录外的自定义标签（多来自词典），保留后词典里这一类条目会以明文发出</td><td>AI 草案里出现了词典里的自定义类别（显示为"自定义标签"）</td></tr>
+      <tr><td>原本含此类内容的请求禁止外发，改后会以占位符外发，请确认确有必要</td><td>从"替换并禁止外发"改成"替换"时</td></tr>
+      <tr><td>编号前缀常是单位缩写……、具体地址能定位单位……</td><td>该项目自带的提示</td></tr>
+    </tbody>
+  </table></div>
+  <p>维度一栏写"检测与防护"的行是开关类设置，例如"本地识别模型：开 → 关"、"严格回填校验：开 → 关"，关掉防护同样算放宽。</p>
+
+  <h3 id="rules-try">13.6 试跑：先看效果再决定</h3>
+  <ol class="steps">
+    <li>在「试跑」框里贴一段文字（不超过 20000 字），最好用<b>虚构的</b>示例文字。不要贴已经脱敏过、含 <span class="ph">&lt;ORG_001&gt;</span> 这类占位符的文字，那样会提示"试跑失败：文本里已经有 &lt;ORG_001&gt; 这样的占位符，不能再次脱敏。……"。</li>
+    <li>点「试跑」。下方左右两栏对照：左边「现在的规则」，右边「新规则」，各自下面列出每类内容被替换了几处。</li>
+    <li>看右栏里该保留的是否保留了、该替换的是否还在替换（尤其是单位名、合同编号）。</li>
+  </ol>
+  <figure><div class="frame"><img src="{{img:11c-rules-try}}" alt="规则助手试跑" loading="lazy" /></div><figcaption><b>图 13-2</b> 试跑：左边是现在的规则，右边是新规则；新规则下金额、日期保留明文，单位名仍被替换。</figcaption></figure>
+  <ul>
+    <li>试跑只在本机运行，不保存文字，也不写对照表。</li>
+    <li>"试跑失败：文本里已经有 &lt;ORG_001&gt; 这样的占位符，不能再次脱敏。如果这是 AI 的回答，请用「回答回填」。"：贴的文字里已经有 <code>&lt;ORG_001&gt;</code> 这样的写法，换一段原文。</li>
+    <li>"请先预览，再试跑"：先点上面的「预览」。</li>
+  </ul>
+
+  <h3 id="rules-ai">13.7 方式二：让 AI 帮我改</h3>
+  <p>适合需求比较细的情况，例如"合同编号要保留，但招标编号要替换""谈判底线一律禁止外发"。你用自己常用的 AI 工具，AI 会先问你几个问题，再写出一段规则草案，贴回 Tuomin 预览。<b>AI 只能给建议，规则只有你在 Tuomin 里确认后才生效。</b></p>
+  <ol class="steps">
+    <li>先选好「规则作用于」。在「方式二：让 AI 帮我改」里点「复制提示词」。旁边状态依次显示"正在准备提示词…""提示词已就绪。"，复制成功后显示"已复制。贴给本机的 AI 工具，按它的提问回答即可。"</li>
+    <li>把提示词贴到 AI 工具（Claude Code、Codex、WorkBuddy 等）。已安装 <code>tuomin-guard</code> skill 的工具会按同样的规矩办事。</li>
+    <li>回答 AI 的提问，例如"哪些数据需要给 AI 分析""合同编号里是否带单位缩写""地址是否需要"。<b>回答时不要说出真实的单位、人员或项目名称</b>；需要加进词典的名称，请自己在「本地词典」页录入。</li>
+    <li>AI 最后给出一个规则草案代码块。把它整段复制，贴进「粘贴 AI 给出的规则草案（tuomin-rule-draft-v1）」框，点下面的「预览」。</li>
+    <li>之后的看预览、试跑、确认生效与方式一相同。预览下方会显示"AI 的说明，仅供参考；实际改动以上面的对照表为准。"及 AI 写的说明。</li>
+  </ol>
+  <p>草案大致是下面这个样子（看到就知道复制对了；不需要自己写）：</p>
+<pre><code>```json
+{"format": "tuomin-rule-draft-v1", "target": "files", "base_version": "（照抄提示词里的值）",
+ "actions": {"AMOUNT": "keep", "DATE": "keep", "CONTRACT_ID": "replace", "NEGOTIATION_FLOOR": "block"},
+ "note": "金额、日期保留给 AI 分析；合同编号前缀含单位缩写，仍替换；谈判底线禁止外发。"}
+```</code></pre>
+  <figure><div class="frame"><img src="{{img:11d-rules-ai}}" alt="让 AI 帮我改" loading="lazy" /></div><figcaption><b>图 13-3</b> 「让 AI 帮我改」：复制提示词按钮、草案粘贴框，以及贴入一份示例草案后预览的结果。</figcaption></figure>
+  <div class="callout tip"><b>复制失败？</b>如果出现一个展开的文本框，并提示"无法自动写入剪贴板，已展开提示词并全选，请按 ⌘C（Windows 为 Ctrl+C）手动复制。"，说明系统没让 Tuomin 写剪贴板。文本框里的内容已全选，按 <span class="kbd">⌘</span><span class="kbd">C</span> 手动复制即可。点按钮太快时会提示"提示词还在准备，请稍后再点"。</div>
+  <div class="callout safe"><b>提示词里有什么</b>只有规则结构：各类别的名称、当前处理方式和每类有几条词典。<b>没有任何词典原文、单位名、应用名称或文件内容</b>。生成时还会自检一遍，状态里写"提示词已就绪，自检已隐藏 N 处疑似敏感内容。"时，表示有可疑片段已被换成"[已隐藏]"。</div>
+  <p>贴草案点「预览」后可能看到的提示分两种，显示的位置不同：</p>
+  <p><b>预览成功但带警告</b>：对照表照常显示，警告是对照表下方的红色文字，没有"预览失败："字样。</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>提示</th><th>怎么处理</th></tr></thead>
+    <tbody>
+      <tr><td>AI 拿到的是旧规则，规则在复制提示词后已变化；请重新复制提示词再让 AI 生成</td><td>复制提示词之后规则又被改过（可能是你自己或回滚）。重新「复制提示词」，让 AI 按现在的规则重写。此时「确认生效」不可点，旁边写"草案基于旧规则，请重新点「复制提示词」让 AI 按现在的规则重写。"</td></tr>
+      <tr><td>草案里有目录外的自定义标签：……</td><td>AI 用了词典里的自定义类别，看清楚是不是你想要的。</td></tr>
+      <tr><td>目标内几个应用的现有规则不完全一致，请逐个查看差异</td><td>「文件工作台与剪贴板」里两个应用原来的规则不同，预览会按应用分别列出。</td></tr>
+    </tbody>
+  </table></div>
+  <p><b>预览失败</b>：没有对照表，提示以"预览失败："开头，显示在「确认生效」按钮下方。</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>提示</th><th>怎么处理</th></tr></thead>
+    <tbody>
+      <tr><td>草案的 target 与当前选择的目标不一致，请重新复制提示词</td><td>复制提示词后切换了「规则作用于」。切回原来的选项，或者在新选项下重新复制。</td></tr>
+      <tr><td>草案不是合法的 JSON / 找到多个规则草案代码块，请只保留一个 / 草案超过 32 KB……</td><td>没复制完整，或者贴了多段。只复制 AI 最后给的那一个代码块。</td></tr>
+      <tr><td>…属于锁定类，只能替换或禁止外发 / 动作只能是 replace、keep、block</td><td>AI 写错了。告诉 AI 这句提示，让它改正后重新给草案。</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3 id="rules-apply">13.8 确认生效</h3>
+  <p>「确认生效」按钮旁边的说明会告诉你还差什么：</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>按钮旁的说明</th><th>意思</th></tr></thead>
+    <tbody>
+      <tr><td>先预览，再确认生效。</td><td>还没预览。</td></tr>
+      <tr><td>还有 N 项放宽没有勾选确认。</td><td>标红的行还有没勾「确认」的。</td></tr>
+      <tr><td>与现在的规则相比没有变化，无需生效。</td><td>勾选的内容和现在一样。</td></tr>
+      <tr><td>确认后立即写入，已打开的代理会话需新建后才用新规则。</td><td>可以点了。</td></tr>
+      <tr><td>演示模式下不能修改规则。</td><td>演示模式只读。</td></tr>
+    </tbody>
+  </table></div>
+  <p>点「确认生效」后显示"规则已生效。已打开的代理会话仍用旧规则，新建会话后生效。"。如果显示"未生效：规则在预览之后被改过（可能是别处保存或回滚了）。请重新预览，核对后再确认。"或"未生效：草案与预览时的内容不一致。请重新预览，核对后再确认。"，重新点「预览」再确认。</p>
+
+  <h3 id="rules-scope">13.9 生效范围</h3>
+  <ul>
+    <li>确认后立即对新的脱敏生效；<b>已经打开的代理会话（聊天端点、WorkBuddy）仍用旧规则，新建会话后才用新规则</b>。已经脱敏过的文件不受影响，照常回填。</li>
+    <li>文件工作台和剪贴板只用能完整回填的规则。如果某个应用用的档位带"不可逆泛化"，文件脱敏会改用默认档位，并在结果里提示"该应用的规则含不可逆泛化，文件工作台改用默认档位"。</li>
+    <li>没有列在表里的类别（包括你在词典里自建的类别、以后新增的类别）默认替换。</li>
+    <li>之后如果在应用列表里改这个应用的敏感级，会替换掉规则助手写入的规则，保存前会先问你（见第 12 章）。</li>
+  </ul>
+
+  <h3 id="rules-rollback">13.10 最近变更与回滚</h3>
+  <p>卡片底部的「最近变更」列出当前「规则作用于」的每次修改，列是：时间、来源（模板 / AI 草案 / 回滚；回滚产生的记录下面注明"撤销了一次变更"）、应用、放宽（标红）、收紧，以及「回滚」按钮。</p>
+  <ol class="steps">
+    <li>找到想撤销的那次修改，点它的「回滚」。</li>
+    <li>下方出现「回滚预览」：列出回滚后会有什么变化，表格和 <a href="#rules-preview">13.5</a> 相同。如果回滚会放宽某些类别，同样要逐项勾选「确认」。</li>
+    <li>核对后点「确认回滚」，显示"已回滚。已打开的代理会话仍用旧规则，新建会话后生效。"不想回滚点「取消」。</li>
+  </ol>
+  <ul>
+    <li>回滚是恢复到<b>那次修改之前</b>的规则。如果提示"注意：这次变更之后规则又被改过，回滚会一并撤销之后的改动。核对后点「确认回滚」。"，说明之后的修改也会一起撤销。</li>
+    <li>"与现在的规则相比没有变化，无需回滚。"：现在的规则已经和那次之前一样。</li>
+    <li>"变更涉及的应用已被删除，无法回滚""变更前的规则让锁定类（密钥与口令、内部系统地址）保留明文，不能回滚"：这条记录不能回滚，请用模板或草案重新设置。</li>
+    <li>回滚本身也会记一条新的变更，所以回滚错了还能再回滚。</li>
+  </ul>
+
+  <h3 id="rules-think">13.11 放宽前请想清楚</h3>
+  <ul>
+    <li><b>组合也能认出单位</b>：金额 + 日期 + 地区放在一起，可能只对得上一家单位。只保留分析真正需要的内容。</li>
+    <li><b>编号常带单位缩写</b>：合同编号、标段号的前缀往往就是单位简称，保留编号等于泄露单位。</li>
+    <li><b>地址能定位单位</b>：具体到街道门牌的地址一般不要保留。</li>
+    <li><b>词典之外的单位名靠自动识别</b>：常用的单位、项目名称尽量放进词典，识别更可靠。</li>
+    <li>密钥、内部系统地址属于锁定类别，只能替换或禁止外发，不能保留。</li>
+  </ul>
+  <div class="callout safe"><b>安全设计</b>规则只能由你在本机 Tuomin 界面确认后生效，AI 只能给建议，不能直接改，也不会拿到词典内容。每次修改前会自动备份应用配置；变更记录只保存"哪些类别替换、哪些保留"，不含词典原文、草案说明和试跑文字。演示模式下不能修改规则。</div>
 </section>
 
 <section class="chapter" id="settings">
-  <h2><span class="no">12</span>设置与快捷键</h2>
-  <figure><div class="frame"><img src="{{img:12-settings}}" alt="设置页" loading="lazy" /></div><figcaption><b>图 12-1</b> 剪贴板与快捷键：录制控件、辅助功能状态、登录时启动。</figcaption></figure>
+  <h2><span class="no">14</span>设置与快捷键</h2>
+  <figure><div class="frame"><img src="{{img:12-settings}}" alt="设置页" loading="lazy" /></div><figcaption><b>图 14-1</b> 剪贴板与快捷键：录制控件、辅助功能状态、登录时启动。</figcaption></figure>
   <ul>
     <li><b>录制快捷键</b>：点输入框后直接按组合键；<span class="kbd">Esc</span> 取消，<span class="kbd">Delete</span> 清除。也可以手写，如 <code>alt+cmd+d</code>。</li>
     <li><b>规则</b>：字母、数字、标点要搭配 <span class="kbd">⌘</span>、<span class="kbd">⌥</span> 或 <span class="kbd">⌃</span>；<span class="kbd">F1</span>–<span class="kbd">F12</span> 也要搭配修饰键；<span class="kbd">F13</span>–<span class="kbd">F20</span> 可以单独使用。快捷键按键盘的物理位置记录，切换输入法不影响。</li>
@@ -532,13 +888,13 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
 </section>
 
 <section class="chapter" id="records">
-  <h2><span class="no">13</span>记录</h2>
+  <h2><span class="no">15</span>记录</h2>
   <p>「记录」列出每次文件脱敏任务（时间、文件名、格式、各类别数量、任务号），以及每次调用的入口、应用、耗时、字符数和是否阻断。这里<b>不保存正文和原值</b>。删除任务会同时删除它的对照表，之后无法再回填。</p>
-  <figure><div class="frame"><img src="{{img:08-records}}" alt="记录" loading="lazy" /></div><figcaption><b>图 13-1</b> 文件任务列表。</figcaption></figure>
+  <figure><div class="frame"><img src="{{img:08-records}}" alt="记录" loading="lazy" /></div><figcaption><b>图 15-1</b> 文件任务列表。</figcaption></figure>
 </section>
 
 <section class="chapter" id="security">
-  <h2><span class="no">14</span>安全与数据</h2>
+  <h2><span class="no">16</span>安全与数据</h2>
   <div class="table-wrap"><table>
     <thead><tr><th>内容</th><th>保存位置</th><th>保护方式</th></tr></thead>
     <tbody>
@@ -546,6 +902,8 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
       <tr><td>词典</td><td>同目录下 <code>dictionaries/</code></td><td>仅本机用户可读</td></tr>
       <tr><td>应用配置、智能体凭证</td><td>同目录下 <code>apps.json</code>、<code>agent-tokens.json</code></td><td>仅本机用户可读；配置里只存凭证的哈希</td></tr>
       <tr><td>任务与调用记录</td><td>同目录</td><td>只有计数和版本，不含正文</td></tr>
+      <tr><td>规则变更记录</td><td>同目录下 <code>rule-history.jsonl</code></td><td>仅本机用户可读；只记规则结构（哪些类别替换、哪些保留），不含词典原值</td></tr>
+      <tr><td>配置备份</td><td>同目录下 <code>apps.json.bak-…</code>（只留最近 10 份）</td><td>仅本机用户可读；是应用配置的完整副本，含应用名称、词典路径、上游地址和凭证哈希（不含词典原值），请像 <code>apps.json</code> 一样对待，不要随手拷贝或发给别人</td></tr>
     </tbody>
   </table></div>
   <ul>
@@ -558,7 +916,7 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
 </section>
 
 <section class="chapter" id="faq">
-  <h2><span class="no">15</span>常见问题</h2>
+  <h2><span class="no">17</span>常见问题</h2>
   <h4>打开时提示"无法验证开发者"</h4>
   <p>到「系统设置 → 隐私与安全性」点「仍要打开」，只需一次。</p>
   <h4>按快捷键没反应</h4>
@@ -581,10 +939,19 @@ tuomin-gateway redact-file 报告.pdf --app workbench --json</code></pre>
   <p>最近几秒有 AI 工具或其他程序通过 Tuomin 处理过内容，退出会让它们连不上。确认没有正在进行的工作后点「退出 Tuomin」，否则点「继续运行」。正在处理文件时退出会中断这次处理，不会生成结果。</p>
   <h4>WorkBuddy 显示写入成功但模型列表里没有</h4>
   <p>在 Tuomin 向导里点「校验」；确认选的是配置了上游模型的项目应用。旧版本写入的条目格式不兼容时，重新点「生成并写入」会自动修正。</p>
+  <h3 id="faq-new">还原 AI 新做的文件与规则助手</h3>
+  <h4>AI 做的 PPT 还原时提示"有多个任务都含这些占位符且原值不同"，该选哪个？</h4>
+  <p>占位符是每次脱敏分别编号的，同一个 <span class="ph">&lt;ORG_001&gt;</span> 在不同任务里可能是不同的单位。选<b>这份文件是根据哪一次脱敏的材料做的</b>那一项：按候选里的文件名和脱敏时间判断；拿不准就回到和 AI 的对话里，看当时上传的是哪个文件、哪天上传的。实在想不起来，宁可把原材料重新脱敏一次、让 AI 重做，也不要猜，选错会还原成错误的原值。见 <a href="#derived-pick">8.3</a>。</p>
+  <h4>为什么 PDF（或图片）不能还原？</h4>
+  <p>PDF 和图片里的文字是按位置固定排好的，把短短的占位符换成长得多的真实名称，原版面放不下，也没法可靠地改写，所以 Tuomin 不处理，提示"PDF 和图片里的文字没法按原版式还原"。请让 AI 输出 Word、PPT、Excel 或 Markdown，还原后需要 PDF 再自己导出。.doc / .xls / .ppt 旧格式先另存为 .docx / .xlsx / .pptx。见 <a href="#derived-formats">8.6</a>。</p>
+  <h4>还原后的 PPT 文字跑出了文本框</h4>
+  <p>原值比占位符长，属正常现象。按还原结果里"第 N 页文字变长较多"提示的页码打开检查，缩小字号或拉大文本框即可。</p>
+  <h4>规则助手改错了怎么办？</h4>
+  <p>在「最近变更」里找到那次修改点「回滚」，看完「回滚预览」后点「确认回滚」。回滚本身也记一条变更，回滚错了还能再回滚。见 <a href="#rules-rollback">13.10</a>。</p>
 </section>
 
 <section class="chapter" id="uninstall">
-  <h2><span class="no">16</span>卸载</h2>
+  <h2><span class="no">18</span>卸载</h2>
   <ol class="steps">
     <li>点菜单栏 Tuomin 图标 →「退出 Tuomin」（或在 Dock 图标上右键退出）。</li>
     <li>在「工具接入」里把已接入的 AI 客户端逐个「移除」（可选，但推荐）。</li>

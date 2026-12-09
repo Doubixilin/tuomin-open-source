@@ -1,0 +1,11 @@
+<customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" onLoad="OnAddinLoad">
+    <ribbon startFromScratch="false">
+        <tabs>
+            <tab id="tabTuomin" label="Tuomin 脱敏">
+                <group id="grpTuomin" label="脱敏">
+                    <button id="btnTuominPane" label="打开脱敏侧栏" onAction="OnAction" getImage="GetImage" visible="true" size="large"/>
+                </group>
+            </tab>
+        </tabs>
+    </ribbon>
+</customUI>

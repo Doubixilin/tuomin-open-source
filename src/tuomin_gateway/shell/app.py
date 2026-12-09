@@ -48,7 +48,7 @@ def notify_clipboard_result(notifier, bridge, controller, text, action=None):
 def recent_external_calls(calls: list[dict], *, now: float | None = None) -> bool:
     now = time.time() if now is None else now
     for call in calls:
-        if call.get("entry") in {"workbench", "clipboard"}:
+        if call.get("entry") in {"workbench", "clipboard", "office"}:
             continue
         timestamp = call.get("ts", call.get("created_at", call.get("timestamp")))
         try:
@@ -102,6 +102,13 @@ def run_shell(app, *, port: int, admin_token: str, fallback_port: bool = False, 
 
 def _run_desktop(backend, webview, client, server, *, base_url, port, admin_token,
                  fallback_port, selftest, demo, cleanup=None):
+    if not demo and not selftest:
+        # An installed Word / WPS add-in carries this gateway's port in its
+        # registration; re-point it when the port fell back to another one.
+        # Best effort: the client swallows failures, and nothing is installed
+        # into a host the user never chose.
+        client.request("POST", "/admin/office-addin/refresh", {}, token=admin_token, admin=True)
+
     from .autostart import LoginItem
     from .window import WorkbenchWindow
 
@@ -304,13 +311,22 @@ def _run_desktop(backend, webview, client, server, *, base_url, port, admin_toke
                 notifier.notify(text, action="reveal" if outputs else None, action_title="查看",
                                 on_select=(lambda: reveal(outputs[0])) if outputs else None)
 
+            known_file_apps: set = set()
+
             def file_app():
                 status, result = client.request("GET", "/admin/apps", token=admin_token, admin=True)
                 apps = {a.get("app_id"): a for a in (result.get("apps", []) if status == 200 else [])}
+                known_file_apps.clear()
+                known_file_apps.update(apps)
                 chosen = bridge._settings.get("dictionary_source") or "workbench"
                 return chosen if chosen in apps else ("workbench" if "workbench" in apps else None)
 
-            nonlocal_files = FileRedactor(base_url, admin_token, app_id=file_app, notify=file_result)
+            def file_profile_app():
+                # 词典来自「词典来源」，脱敏规则固定跟随 workbench（规则助手「文件工作台与剪贴板」目标）。
+                return "workbench" if "workbench" in known_file_apps else None
+
+            nonlocal_files = FileRedactor(base_url, admin_token, app_id=file_app, notify=file_result,
+                                          profile_app=file_profile_app)
             if sys.platform == 'darwin':
                 backend.dispatch(lambda: install_service_provider(receive_files))
             else:

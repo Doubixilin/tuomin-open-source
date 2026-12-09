@@ -262,7 +262,7 @@ def _should_join_soft_line(
         return False
     # A very short continuation is a typical mid-word PDF wrap (国土资/源部).
     # The authority-name marker covers 上海市宝/山区规划和自然资源局 without
-    # joining ordinary two-row company lists such as 中国建筑/中建八局.
+    # joining ordinary two-row company lists such as 中国建筑/示例八局.
     return len(right) <= 2 or "规划和自然资源" in combined
 
 
@@ -834,7 +834,141 @@ def _postprocess_model_spans(
         if key not in seen:
             seen.add(key)
             filtered.append(span)
-    return filtered
+    return _screen_domain_terms(text, filtered)
+
+
+# --- company names the model cut short -----------------------------------------
+# The model often tags only part of a company name: the brand ("恒通" of
+# "恒通示例物流") or the business part ("建设集团" of "示例建设集团"). The second
+# form reads as generic vocabulary and would be dropped by the domain screen,
+# leaving the brand in clear text. Before screening, grow such spans to the name
+# they belong to, never across clause words or a cue that introduces the name.
+_INDUSTRY_TAILS = tuple(sorted((
+    "物流", "机电", "地产", "置业", "钢构", "钢结构", "监理", "劳务", "建材", "物资", "制造", "咨询",
+    "运营", "运维", "科技", "实业", "贸易", "分包队", "装饰", "租赁", "供应链", "新能源", "物业", "工程局",
+), key=len, reverse=True))
+# Ordinary nouns that often follow a short name in running text ("星河建设期间",
+# "星河设计的方案"): they close a name only on the left-growth path, where the
+# span itself already ends with them.
+_GENERIC_TAILS = ("建设", "建筑", "设计", "电力", "能源", "环保")
+_COMPANY_TAILS = ("股份有限公司", "有限责任公司", "有限公司", "公司", "集团", *_INDUSTRY_TAILS, *_GENERIC_TAILS)
+_LEFT_WINDOW = 8
+_NAME_INTRODUCERS = re.compile(
+    r"甲方|乙方|丙方|丁方|委托|聘请|选定|指定|确定|中标|联系|采用|选用|授权|供应商|分包方|承包商|监理|代表|由|经"
+)
+
+
+# Descriptors that may sit between a brand and its business word
+# ("恒通国际物流"). Any other gap is running text ("中建国际自行运营").
+_NAME_DESCRIPTORS = (
+    "国际", "中国", "华东", "华南", "华北", "华中", "西南", "西北", "东北", "智慧", "智能", "数字",
+    "绿色", "现代", "城市", "综合", "工程", "建设",
+)
+
+
+def _grow_company_right(text: str, start: int, end: int) -> int:
+    """"恒通" + "物流" -> "恒通物流"; "恒通" + "国际物流" -> "恒通国际物流"."""
+    if text[start:end].endswith(_COMPANY_TAILS):
+        return end
+    cursors = [end] + [end + len(word) for word in _NAME_DESCRIPTORS if text.startswith(word, end)]
+    for cursor in cursors:
+        tail = next((word for word in _INDUSTRY_TAILS if text.startswith(word, cursor)), None)
+        if tail is not None:
+            grown = cursor + len(tail)
+            return max(grown, _extend_right(text, start, grown))
+    return end
+
+
+def _grow_company_left(text: str, start: int, end: int) -> int:
+    """"建设集团" -> "示例建设集团": a generic business part whose brand sits to the left."""
+    from tuomin_gateway.detectors.domain_terms import is_generic_value
+    from tuomin_gateway.detectors.rules import _CLAUSE_MARKER
+
+    value = text[start:end]
+    if not value.endswith(_COMPANY_TAILS) or not is_generic_value(value):
+        return start
+    left = start
+    while left > max(0, start - _LEFT_WINDOW) and _is_extendable(text[left - 1]) and text[left - 1] not in _BOUNDARY_STOP:
+        left -= 1
+    window = text[left:start]
+    cut = 0
+    for pattern in (_CLAUSE_MARKER, _NAME_INTRODUCERS):
+        for match in pattern.finditer(window):
+            cut = max(cut, match.end())
+    left += cut
+    if start - left < 2 or is_generic_value(text[left:end]):
+        return start
+    return left
+
+
+# Single characters that start a clause rather than a name.
+_CLAUSE_OPENERS = set("请令使让给按据依应须拟已未均并再又也还就即")
+
+
+def _grow_company_one_left(text: str, start: int, end: int) -> int:
+    """"图示例规划设计院" after "与" -> "宏图示例规划设计院": the model dropped the
+    first character, which sits right after a boundary."""
+    from tuomin_gateway.detectors.domain_terms import is_generic_value
+
+    if start == 0 or not text[start:end].endswith(_COMPANY_TAILS + _ORG_SUFFIXES):
+        return start
+    first = text[start - 1]
+    if not ("㐀" <= first <= "鿿") or first in _BOUNDARY_STOP or first in _CLAUSE_OPENERS:
+        return start
+    if start >= 2 and text[start - 2] not in _BOUNDARY_STOP:
+        return start
+    if is_generic_value(text[start - 1 : end]):
+        return start
+    return start - 1
+
+
+def _repair_company_boundaries(text: str, spans: list[DetectionSpan]) -> list[DetectionSpan]:
+    repaired: list[DetectionSpan] = []
+    seen: set[tuple[int, int, str]] = set()
+    for span in spans:
+        if span.label == "ORG":
+            start = _grow_company_left(text, span.start, span.end)
+            if start == span.start:
+                start = _grow_company_one_left(text, span.start, span.end)
+            end = _grow_company_right(text, start, span.end)
+            if (start, end) != (span.start, span.end):
+                span = replace(
+                    span,
+                    start=start,
+                    end=end,
+                    text_hash=hash_text(text[start:end]),
+                    metadata={**span.metadata, "boundary_repair": "company_grow"},
+                )
+        key = (span.start, span.end, span.label)
+        if key in seen:
+            continue
+        seen.add(key)
+        repaired.append(span)
+    return repaired
+
+
+def _screen_domain_terms(text: str, spans: list[DetectionSpan]) -> list[DetectionSpan]:
+    """Trim / drop model spans that are contract vocabulary, not identities
+    (see ``detectors.domain_terms``)."""
+    from tuomin_gateway.detectors.domain_terms import domain_term_intervals, screen_name_span
+
+    spans = _repair_company_boundaries(text, spans)
+    intervals = domain_term_intervals(text)
+    screened: list[DetectionSpan] = []
+    for span in spans:
+        bounds = screen_name_span(text, span.start, span.end, span.label, intervals)
+        if bounds is None:
+            continue
+        if bounds != (span.start, span.end):
+            span = replace(
+                span,
+                start=bounds[0],
+                end=bounds[1],
+                text_hash=hash_text(text[bounds[0] : bounds[1]]),
+                metadata={**span.metadata, "boundary_repair": "domain_trim"},
+            )
+        screened.append(span)
+    return screened
 
 
 def _is_generic_org_reference(value: str) -> bool:

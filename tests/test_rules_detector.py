@@ -287,3 +287,78 @@ def test_named_key_credential_detects_hr_key_without_broadening_short_values():
     assert spans
     assert text[spans[0].start : spans[0].end] == "TESThrKey1234567890abcd"
     assert "CREDENTIAL" not in labels_for("账号feature_key=short仅为普通配置说明。")
+
+
+def test_supplier_cue_rules_do_not_capture_clause_text():
+    # In a construction contract the cue is a role that opens most clauses and
+    # the "business-type suffix" is an ordinary noun (工程 / 设备 / 服务 / 劳务).
+    clauses = [
+        "承包商应自费为其参与本工程施工的人员办理保险。",
+        "承包商任何时候都应采取合理措施防止其职员和劳务人员发生不法行为。",
+        "承包商应向业主返还业主已提前支付给承包商的工程款。",
+        "监理工程师代表给承包商的通知应与监理工程师本人发出的具有同等效力。",
+        "乙方不得更改双方在本合同中确认的合同设备。",
+        "承包商可以从工地撤离所有由其带至工地的设备。",
+        "承包商施工设备进场前应报验。",
+        "乙方提供服务期间，甲方委托乙方提供咨询。",
+        "对方拒绝按本款及本合同相关约定提供材料设备。",
+    ]
+    for text in clauses:
+        assert not _supplier_spans(text), text
+
+
+def test_supplier_cue_rules_still_capture_names_next_to_clause_words():
+    cases = [
+        ("乙方：星河精密设备有限公司", "星河精密设备有限公司"),
+        ("供应商为恒泰示例劳务，报价另附。", "恒泰示例劳务"),
+        ("承包商中建示例工程局进场。", "中建示例工程局"),
+        ("监理单位华诚示例监理已到位。", "华诚示例监理"),
+        ("分包方宏远示例应用科技公司负责外墙。", "宏远示例应用科技公司"),
+        ("供应商为远东示例供应链，账期 30 天。", "远东示例供应链"),
+    ]
+    for text, expected in cases:
+        assert any(text[s.start : s.end] == expected for s in _supplier_spans(text)), text
+
+
+def test_supplier_cue_rules_skip_role_words_and_clause_openers():
+    # The cue 监理 / 承包商 opened a role word (监理人) or a
+    # clause ("承包商和总监理工程师"), and the rest of the sentence up to 工程 /
+    # 设备 was taken as a counterparty.
+    clauses = [
+        "承包人应按要求报监理人材料和工程设备检验清单。",
+        "监理人对工程质量提出异议的，承包人应整改。",
+        "承包商和总监理工程师共同签字确认。",
+        "承包人应在覆盖前通知监理人提交工程验收资料。",
+        "经监理人隐蔽工程检查合格后方可覆盖。",
+        "代表发包人对工程质量负责。",
+    ]
+    for text in clauses:
+        assert not _supplier_spans(text), text
+
+
+def test_supplier_cue_rules_keep_names_that_start_like_a_clause():
+    cases = [
+        ("乙方：和记示例建设有限公司负责施工。", "和记示例建设有限公司"),
+        ("委托华测示例检验检测有限公司进行检测。", "华测示例检验检测有限公司"),
+    ]
+    for text, expected in cases:
+        assert any(text[s.start : s.end] == expected for s in _supplier_spans(text)), text
+
+
+def test_contract_parties_named_by_role_are_detected():
+    cases = [
+        ("广州示例公共建设项目管理中心（以下称发包人）与（以下称承包人）订立本合同。", "广州示例公共建设项目管理中心"),
+        ("发包人：广州示例公共建设项目管理中心　　承包人：", "广州示例公共建设项目管理中心"),
+        ("承包人（盖章）：示例建筑第八工程局有限公司\n法定代表人：", "示例建筑第八工程局有限公司"),
+        ("本合同由示例市第一人民医院（以下简称“甲方”）与和记示例建设有限公司（以下简称“乙方”）签订。", "示例市第一人民医院"),
+        ("本合同由示例市第一人民医院（以下简称“甲方”）与和记示例建设有限公司（以下简称“乙方”）签订。", "和记示例建设有限公司"),
+        ("本合同由经纬示例建设有限公司（以下称承包人）承建。", "经纬示例建设有限公司"),
+        ("招标人：示例县住房和城乡建设局。", "示例县住房和城乡建设局"),
+    ]
+    for text, expected in cases:
+        assert any(text[s.start : s.end] == expected for s in _supplier_spans(text)), (text, expected)
+
+
+def test_role_rules_skip_blank_and_generic_parties():
+    for text in ("发包人：（盖章）", "监理人：总监理工程师办公室", "发包人：建设单位"):
+        assert not _supplier_spans(text), text

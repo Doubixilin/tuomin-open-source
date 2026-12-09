@@ -57,7 +57,198 @@ const TuominShellHelpers = (() => {
     const rows = calls.map(c => '<tr><td>' + escape(new Date(count(c.ts) * 1000).toLocaleTimeString()) + '</td><td>' + escape(c.entry) + '</td><td>' + escape(c.app_id) + '</td><td>' + count(c.duration_ms) + 'ms</td><td>' + count(c.char_count) + '</td><td>' + Object.entries(c.label_counts_json || {}).map(([k,v]) => escape(k) + ':' + count(v)).join(' ') + '</td><td>' + (c.blocked ? '⛔' : '—') + '</td></tr>').join('');
     return '<table><thead><tr><th>时间</th><th>入口</th><th>应用</th><th>耗时</th><th>字符数</th><th>标签计数</th><th>阻断</th></tr></thead><tbody>' + rows + '</tbody></table>';
   }
-  return {escape, endpoints, sessionSummary, settingsPayload, ledger, shortcutFromEvent, shortcutProblem, shortcutGlyphs};
+  // --- 规则助手的纯函数：服务端给的标签名、提示、警告都可能被篡改，拼 HTML 时一律 escape。
+  const RULE_DIMENSIONS = {entity:'主体', identifier:'能反查主体的标识', locked:'锁定', data:'业务数据', public:'公开信息', semantic:'内部判断'};
+  const RULE_VERBS = {replace:'替换', keep:'保留明文', block:'替换并禁止外发', depends:'视风险而定'};
+  const RULE_FIELDS = {use_ner:'本地识别模型', ner_required:'识别模型不可用时拒绝处理', refill_strict:'严格回填校验', scope:'占位符范围', roles:'交易角色占位',
+    scan_injection:'检查提示注入', scan_input_secrets:'检查输入里的密钥', check_tool_results:'检查工具返回内容', scan_output_secrets:'检查回答里的密钥',
+    scan_output_pii:'检查回答里的敏感信息', block_on_hallucinated_placeholder:'拦截虚构的占位符', alert_min_severity:'告警起点', block_min_severity:'拦截起点'};
+  const has = (map, key) => typeof key === 'string' && Object.prototype.hasOwnProperty.call(map, key);
+  function ruleDimensionName(key) { return has(RULE_DIMENSIONS, key) ? RULE_DIMENSIONS[key] : '自定义'; }
+  function ruleVerbText(verb) {
+    if (verb && typeof verb === 'object') { const text = ruleVerbText(verb.verb || verb.action); return verb.generalized ? text + '（泛化）' : text; }
+    if (verb == null || verb === '') return '—';
+    return has(RULE_VERBS, verb) ? RULE_VERBS[verb] : String(verb);
+  }
+  function ruleFieldName(field) {
+    const name = String(field == null ? '' : field), short = name.split('.').pop();
+    return has(RULE_FIELDS, short) ? RULE_FIELDS[short] : name;
+  }
+  function ruleFieldValue(value) {
+    if (value === true) return '开';
+    if (value === false) return '关';
+    if (value == null || value === '') return '无';
+    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  }
+  // Rows the user has to look at: every changed label/field, plus anything the
+  // server lists as relaxed even if the row itself claims "same" (fail closed).
+  function ruleDiffRows(diff) {
+    const d = diff && typeof diff === 'object' ? diff : {};
+    const relaxed = new Set(Array.isArray(d.relaxed) ? d.relaxed.map(String) : []);
+    const rows = [];
+    for (const item of Array.isArray(d.labels) ? d.labels : []) {
+      if (!item || typeof item !== 'object') continue;
+      const key = String(item.label == null ? '' : item.label);
+      const isRelaxed = item.change === 'relaxed' || relaxed.has(key);
+      if (item.change === 'same' && !isRelaxed) continue;
+      const custom = !!item.custom || !has(RULE_DIMENSIONS, item.dimension);
+      rows.push({kind:'label', key, label:key, name:item.name || key, dimension:item.dimension || '', dimensionName:custom ? '自定义' : ruleDimensionName(item.dimension),
+        before:item.before, after:item.after, beforeText:ruleVerbText(item.before), afterText:ruleVerbText(item.after),
+        change:isRelaxed ? 'relaxed' : (item.change || 'changed'), relaxed:isRelaxed, custom, warning:item.warning ? String(item.warning) : ''});
+    }
+    for (const item of Array.isArray(d.fields) ? d.fields : []) {
+      if (!item || typeof item !== 'object') continue;
+      const key = 'field:' + String(item.field == null ? '' : item.field);
+      const isRelaxed = item.change === 'relaxed' || relaxed.has(key);
+      if (item.change === 'same' && !isRelaxed) continue;
+      rows.push({kind:'field', key, label:String(item.field || ''), name:ruleFieldName(item.field), dimension:'', dimensionName:'检测与防护',
+        before:item.before, after:item.after, beforeText:ruleFieldValue(item.before), afterText:ruleFieldValue(item.after),
+        change:isRelaxed ? 'relaxed' : (item.change || 'changed'), relaxed:isRelaxed, custom:false, warning:item.warning ? String(item.warning) : ''});
+    }
+    // Relaxed first so the rows that need a tick are at the top; sort is stable.
+    return rows.sort((a, b) => Number(b.relaxed) - Number(a.relaxed));
+  }
+  function ruleRelaxedConfirmed(relaxed, checked) {
+    if (!Array.isArray(relaxed)) return false;
+    const set = checked && typeof checked.has === 'function' ? checked : new Set(Array.isArray(checked) ? checked.map(String) : []);
+    return relaxed.every(item => set.has(String(item)));
+  }
+  const RULE_CHANGE = {relaxed:'放宽', tightened:'收紧', changed:'调整'};
+  function ruleDiffHtml(rows) {
+    if (!rows.length) return '<div class="empty">与现在的规则相比没有变化。</div>';
+    const body = rows.map(r => '<tr class="rule-' + escape(r.relaxed ? 'relaxed' : r.change) + '"><td>' + (r.relaxed ? '<label class="ck"><input type="checkbox" data-rule-confirm="' + escape(r.key) + '" /> 确认</label>' : '') + '</td><td><b>' + escape(r.name) + '</b>' + (r.custom ? ' <span class="meta">自定义标签</span>' : '') + (r.name !== r.label && r.label ? ' <span class="meta">' + escape(r.label) + '</span>' : '') + (r.warning ? '<div class="rule-warning">' + escape(r.warning) + '</div>' : '') + '</td><td>' + escape(r.dimensionName) + '</td><td>' + escape(r.beforeText) + '</td><td>' + escape(r.afterText) + '</td><td>' + escape(RULE_CHANGE[r.change] || r.change) + '</td></tr>').join('');
+    return '<table class="rule-diff"><thead><tr><th></th><th>项目</th><th>维度</th><th>改前</th><th>改后</th><th>变化</th></tr></thead><tbody>' + body + '</tbody></table>';
+  }
+  // --- 跨格式还原（AI 新做的文件）的纯函数：返回纯文本，拼 HTML 时由调用方 escape。
+  const DERIVED_FORMATS = {docx:'office', xlsx:'office', pptx:'office',
+    md:'text', markdown:'text', txt:'text', csv:'text', tsv:'text', json:'text', yaml:'text', yml:'text', xml:'text',
+    html:'html', htm:'html', doc:'legacy', xls:'legacy', ppt:'legacy'};
+  const DERIVED_NO_LAYOUT = ['pdf','png','jpg','jpeg','gif','webp','bmp','tif','tiff','heic'];
+  const DERIVED_KINDS = [['entity','HTML 实体'], ['escaped','转义符'], ['fullwidth','全角括号'], ['zero_width','零宽字符'], ['spacing','空格'],
+    ['case','大小写'], ['separator','分隔符'], ['bracket','括号'], ['bare','缺尖括号']];
+  function derivedExtOf(fileName) {
+    const m = /\.([^./\\]+)$/.exec(String(fileName == null ? '' : fileName));
+    return m ? m[1].toLowerCase() : '';
+  }
+  // office / text / html 可以还原；legacy 要先另存；其余（含 PDF、图片）都不支持。
+  function derivedFormatOf(fileName) {
+    const ext = derivedExtOf(fileName);
+    return has(DERIVED_FORMATS, ext) ? DERIVED_FORMATS[ext] : 'unsupported';
+  }
+  function derivedFormatProblem(fileName) {
+    const format = derivedFormatOf(fileName), ext = derivedExtOf(fileName);
+    if (format === 'legacy') return '这是旧版 Office 文件，请先另存为 docx / xlsx / pptx 再导入。';
+    if (format !== 'unsupported') return '';
+    if (DERIVED_NO_LAYOUT.includes(ext)) return 'PDF 和图片里的文字没法按原版式还原，请让 AI 输出 Word、PPT、Excel 或 Markdown 再导入。';
+    return '暂不支持这种文件。可以还原 Word、PPT、Excel（docx / pptx / xlsx）以及 Markdown、TXT、CSV、TSV、JSON、YAML、XML、HTML。';
+  }
+  // {fullwidth:2, escaped:1} → “转义符 1 处、全角括号 2 处”。不认识的写法也要计入，绝不悄悄略过。
+  function derivedKindText(normalized) {
+    if (!normalized || typeof normalized !== 'object' || Array.isArray(normalized)) return '';
+    const parts = [];
+    for (const [kind, name] of DERIVED_KINDS) { const n = count(normalized[kind]); if (n > 0) parts.push(name + ' ' + n + ' 处'); }
+    const known = new Set(DERIVED_KINDS.map(([kind]) => kind).concat(['exact']));
+    const other = Object.keys(normalized).filter(kind => !known.has(kind)).reduce((sum, kind) => sum + count(normalized[kind]), 0);
+    if (other > 0) parts.push('其他写法 ' + other + ' 处');
+    return parts.join('、');
+  }
+  function derivedWhen(ts) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return '';
+    try { return new Date(n * 1000).toLocaleString(); } catch { return ''; }
+  }
+  function derivedCandidateLabel(c) {
+    const item = c && typeof c === 'object' ? c : {};
+    const name = item.kind === 'agent' ? '智能体会话' : String(item.label || item.task || '未命名任务');
+    const when = derivedWhen(item.created_at), unknown = count(item.unknown);
+    return name + (when ? ' · ' + when : '') + ' · 命中 ' + count(item.matched) + ' 个占位符' + (unknown ? ' · 另有 ' + unknown + ' 个不属于这次脱敏' : '');
+  }
+  // 返回逐条警告文字（数组）；text_grew 合并成一条列出页码。
+  function derivedWarningsText(warnings, residual) {
+    const slides = [], lines = [], left = count(residual);
+    let residualSeen = false;
+    for (const w of Array.isArray(warnings) ? warnings : []) {
+      if (!w || typeof w !== 'object') continue;
+      if (w.code === 'text_grew') {
+        const slide = Number(w.slide);
+        if (Number.isInteger(slide) && slide > 0) { if (!slides.includes(slide)) slides.push(slide); }
+        else lines.push('部分页面文字变长较多，可能超出文本框，请打开检查');
+      } else if (w.code === 'residual_placeholder') {
+        if (residualSeen) continue;
+        residualSeen = true;
+        lines.push(left > 0 ? '还原后仍有 ' + left + ' 处像占位符的文字，请检查' : String(w.message || '还原后仍有像占位符的文字，请检查'));
+      } else if (w.message || w.code) lines.push(String(w.message || w.code));
+    }
+    if (slides.length) lines.unshift('第 ' + slides.sort((a, b) => a - b).join('、') + ' 页文字变长较多，可能超出文本框，请打开检查');
+    if (!residualSeen && left > 0) lines.push('还原后仍有 ' + left + ' 处像占位符的文字，请检查');
+    return lines;
+  }
+  // needs_confirmation 要确认什么：只认得 normalized / empty；原因不明时不给确认（fail closed）。
+  // 兼容旧的回答回填响应 {reason:"no_placeholder_hit"}。
+  function derivedConfirmPlan(data, noun) {
+    const d = data && typeof data === 'object' ? data : {}, what = noun || '文件';
+    let reasons = Array.isArray(d.reasons) ? d.reasons.map(String)
+      : (d.reason === 'no_placeholder_hit' ? ['empty'] : (typeof d.reason === 'string' && d.reason ? [d.reason] : []));
+    reasons = [...new Set(reasons)];
+    const flags = {normalized:reasons.includes('normalized'), empty:reasons.includes('empty')};
+    const ok = reasons.length > 0 && reasons.every(r => r === 'normalized' || r === 'empty');
+    const lines = [], confirms = [];
+    if (flags.normalized) {
+      const kinds = derivedKindText(d.normalized);
+      lines.push('AI 改动了部分占位符的写法' + (kinds ? '（' + kinds + '）' : '') + '。这些写法能确定对应哪个占位符，但请先确认任务没选错，选错会还原成错误的原值。');
+      confirms.push('按规范写法还原这些占位符');
+    }
+    if (flags.empty) {
+      lines.push(what + '里没有引用任何占位符：可能选错了任务，或 AI 确实没有用到。');
+      confirms.push(what + '没有引用任何占位符，按原样输出');
+    }
+    if (!ok) lines.push('需要确认的原因无法识别，为安全起见不能继续。请更新 Tuomin 后重试。');
+    return {ok, flags:ok ? flags : {normalized:false, empty:false}, lines, confirmText:ok ? '我已核对：' + confirms.join('；') : ''};
+  }
+  const DERIVED_BLOCKED = {
+    unknown_placeholder:'文件里有不属于所选任务的占位符，可能选错了任务，或文件混用了多次脱敏的结果。',
+    altered_placeholder:'文件里有像占位符、却认不出对应哪一个的写法（可能被 AI 改坏了）。请在文件里改回 <ORG_001> 这样的原样后重试。',
+    readonly_placeholder:'占位符位于只读结构中（如公式或数据透视表），无法还原。请改成普通文字后重试。',
+    placeholder_crosses_revision:'有占位符横跨 Word 的修订记录（一部分被删除、一部分是插入的），无法确定原本是哪一个。请在 Word 里接受或拒绝这些修订后重试。',
+  };
+  function derivedBlockedText(types) {
+    const list = Array.isArray(types) ? [...new Set(types.map(String))] : [];
+    const known = list.filter(t => has(DERIVED_BLOCKED, t)).map(t => DERIVED_BLOCKED[t]);
+    const other = list.filter(t => !has(DERIVED_BLOCKED, t));
+    return known.concat(other.length ? ['还原被阻断：' + other.join('、')] : []).join(' ') || '还原被阻断。';
+  }
+  // 拦截时的位置信息：只有占位符形态与位置计数，不含原值。
+  function derivedDiffLines(diff) {
+    const d = diff && typeof diff === 'object' && !Array.isArray(diff) ? diff : {};
+    const names = {unknown:'不属于所选任务的占位符', altered:'认不出的占位符写法', readonly:'只读位置的占位符', revision:'横跨修订记录的占位符'};
+    const item = v => {
+      if (v == null) return '';
+      if (typeof v !== 'object') return String(v);
+      const parts = [];
+      if (v.placeholder) parts.push(String(v.placeholder));
+      if (v.part) parts.push(String(v.part));
+      if (v.slide != null) parts.push('第 ' + count(v.slide) + ' 页');
+      if (v.paragraph != null) parts.push('段落 ' + count(v.paragraph));
+      if (v.count != null) parts.push(count(v.count) + ' 处');
+      return parts.join(' ');
+    };
+    return Object.keys(d).filter(key => Array.isArray(d[key]) && d[key].length)
+      .map(key => (has(names, key) ? names[key] : key) + '：' + d[key].map(item).filter(Boolean).join('、'));
+  }
+  // 保存用的文件名：服务端给的名字须是同扩展名的纯文件名，否则按原名生成（还原）。
+  function derivedOutputName(inputName, serverName) {
+    const input = String(inputName == null ? '' : inputName), ext = derivedExtOf(input);
+    const base = ext ? input.slice(0, -(ext.length + 1)) : input;
+    const fallback = (base || 'document') + '（还原）' + (ext ? '.' + ext : '');
+    if (typeof serverName !== 'string') return fallback;
+    const name = serverName.trim();
+    if (!name || /[\/\\\u0000-\u001f]/.test(name) || name.startsWith('.') || derivedExtOf(name) !== ext) return fallback;
+    return name;
+  }
+  return {escape, endpoints, sessionSummary, settingsPayload, ledger, shortcutFromEvent, shortcutProblem, shortcutGlyphs,
+    ruleVerbText, ruleDiffRows, ruleRelaxedConfirmed, ruleDimensionName, ruleFieldName, ruleFieldValue, ruleDiffHtml,
+    derivedFormatOf, derivedFormatProblem, derivedKindText, derivedCandidateLabel, derivedWarningsText, derivedConfirmPlan,
+    derivedBlockedText, derivedDiffLines, derivedOutputName};
 })();
 
 const HOTKEY_FIELDS = [['#shellRedactKey','redact'],['#shellRefillKey','refill'],['#shellRedactSelectionKey','redact_selection'],['#shellRedactPasteKey','redact_paste'],['#shellRefillPasteKey','refill_paste']];
@@ -182,6 +373,10 @@ function initTuominShellUI() {
     for (const id of ['#w_apply','#w_verify']) $(id).disabled = demo;
     for (const id of ['#f_canonical','#f_label','#f_aliases','#f_risk','#addBtn','#reloadBtn','#di_commit','#dl_add']) $(id).disabled = demo;
     $$('#dictArea [data-del]').forEach(button => { button.disabled = demo; });
+    // 规则写入在演示模式一律禁用；正式模式下是否可点由规则助手按预览与放宽确认决定。
+    for (const id of ['#rule_apply','#rule_rb_confirm']) { const el = $(id); if (el && demo) el.disabled = true; }
+    $$('#rule_history [data-rule-rollback]').forEach(button => { button.disabled = demo; });
+    if (window.TuominRuleAssistant && window.TuominRuleAssistant.refreshApplyState) window.TuominRuleAssistant.refreshApplyState();
     if (demo && !demoInitialized) { demoInitialized = true; showTab('files'); }
     selectDemoApp();
   }

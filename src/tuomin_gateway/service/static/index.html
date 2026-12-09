@@ -145,7 +145,7 @@
 
   <!-- ===== 文件回填 ===== -->
   <section class="tab" id="tab-refill">
-    <header class="page-head"><h1>文件回填</h1><p>选对脱敏时的任务，再给出脱敏后的文件，就能在本机换回原文。被改过的文件会先让你核对差异。</p></header>
+    <header class="page-head"><h1>文件回填</h1><p>选对脱敏时的任务，再给出脱敏后的文件，就能在本机换回原文。被改过的文件会先让你核对差异。AI 拿脱敏内容新做的 Word、PPT、Excel、Markdown 也能在最下方还原。</p></header>
     <div class="card">
       <h2>1. 选择脱敏时的任务</h2>
       <div class="row"><label>任务</label><select id="r_task" style="min-width:320px"></select><button class="btn ghost sm" id="r_task_refresh">刷新</button></div>
@@ -179,6 +179,24 @@
         <button class="btn" id="r_dl" disabled>保存还原文本…</button>
       </div>
     </div>
+    <div class="card" id="r_derived_card">
+      <h2>AI 新做的文件（Word / PPT / Excel / Markdown 等）</h2>
+      <p class="hint">把脱敏内容交给 AI 后，AI 新做的文件格式可以和原文件不同；只要占位符没坏，就能用当初那次脱敏的映射在本机还原。选好文件后会自动找出含这些占位符的任务；上方选了恢复包时改用恢复包。</p>
+      <div class="row">
+        <label>AI 做的文件</label><input type="file" id="r_derived" accept=".docx,.pptx,.xlsx,.md,.markdown,.txt,.csv,.tsv,.json,.yaml,.yml,.xml,.html,.htm" />
+        <button class="btn" id="r_derived_run" disabled>还原</button>
+      </div>
+      <p class="meta" id="r_derived_status" style="margin-top:8px"></p>
+      <div class="derived-candidates" id="r_derived_candidates"></div>
+      <div id="r_derived_msg"></div>
+      <div class="row" id="r_derived_confirm_row" hidden style="margin-top:10px">
+        <label class="ck"><input type="checkbox" id="r_derived_confirm" /> <span id="r_derived_confirm_text">我已核对，确认还原</span></label>
+        <button class="btn sm" id="r_derived_confirm_btn" disabled>确认并还原</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="r_dl_derived" disabled hidden>保存还原文件…</button>
+      </div>
+    </div>
   </section>
 
   <!-- ===== 回答回填 ===== -->
@@ -200,8 +218,8 @@
       </details>
       <div id="an_diff"></div>
       <div class="row" id="an_confirm_row" style="display:none;margin-top:10px">
-        <label class="ck"><input type="checkbox" id="an_confirm" /> 回答没有引用任何占位符，按原文返回</label>
-        <button class="btn sm" id="an_confirm_btn">确认</button>
+        <label class="ck"><input type="checkbox" id="an_confirm" /> <span id="an_confirm_text">我已核对：回答没有引用任何占位符，按原样输出</span></label>
+        <button class="btn sm" id="an_confirm_btn" disabled>确认</button>
       </div>
       <div class="pane before" style="margin-top:12px">
         <div class="ph"><span class="dot" style="background:var(--ok)"></span> 回填后的回答</div>
@@ -350,6 +368,68 @@
   <!-- ===== 应用与档位 ===== -->
   <section class="tab" id="tab-apps">
     <header class="page-head"><h1>应用与档位</h1><p>每个接入的工具对应一个应用，决定用哪个词典和多严的档位。桌面使用默认用「本机工作台」，一般不需要再建。</p></header>
+    <div class="card" id="ruleCard">
+      <h2>规则助手</h2>
+      <p class="hint">调整哪些信息替换、哪些保留明文。思路是断开“单位”和“数据”的关联：单位、人名、编号一律替换，金额、日期这类业务数据可以按需保留给 AI 分析。任何改动都要先预览、确认后才生效。</p>
+      <div class="row">
+        <label for="rule_target">规则作用于</label>
+        <select id="rule_target"></select>
+        <span class="meta" id="rule_target_apps"></span>
+      </div>
+      <h3>现在的规则</h3>
+      <div id="rule_current"><div class="empty">加载中…</div></div>
+
+      <div class="rule-ways">
+        <div class="rule-way">
+          <h3>方式一：只断开单位关联</h3>
+          <p class="hint">单位、人名、编号、联系方式和内部判断一律替换。勾选的项目保留明文给 AI 看，其余替换。</p>
+          <div id="rule_keep"></div>
+          <div class="row"><button class="btn sm" id="rule_tpl_preview">预览</button></div>
+        </div>
+        <div class="rule-way">
+          <h3>方式二：让 AI 帮我改</h3>
+          <p class="hint">复制提示词贴给本机的 AI 工具，它会先问你几个问题，再给出一段规则草案；把草案贴回下面预览。提示词只含规则结构和词典条数，不含词典原值。</p>
+          <div class="row"><button class="btn ghost sm" id="rule_copy_prompt">复制提示词</button><span class="meta" id="rule_prompt_state"></span></div>
+          <textarea id="rule_prompt_text" readonly hidden aria-label="提示词全文"></textarea>
+          <textarea id="rule_draft" placeholder="粘贴 AI 给出的规则草案（tuomin-rule-draft-v1）"></textarea>
+          <div class="row"><button class="btn sm" id="rule_draft_preview">预览</button></div>
+        </div>
+      </div>
+
+      <div id="rule_preview" hidden>
+        <h3>预览：改动对照</h3>
+        <div id="rule_preview_head" class="meta"></div>
+        <div id="rule_diff"></div>
+        <div id="rule_warnings"></div>
+        <div id="rule_note"></div>
+        <h3>试跑</h3>
+        <p class="hint">粘贴一段文字，对照现在的规则和新规则的效果。只在本机运行，不保存。</p>
+        <textarea id="rule_try_text" placeholder="粘贴一段用来试跑的文字（不超过 20000 字）"></textarea>
+        <div class="row"><button class="btn ghost sm" id="rule_try">试跑</button></div>
+        <div class="panes" id="rule_try_out" hidden>
+          <div class="pane"><div class="ph">现在的规则</div><div class="body" id="rule_try_current"></div><div class="kv" id="rule_try_current_counts"></div></div>
+          <div class="pane"><div class="ph">新规则</div><div class="body" id="rule_try_candidate"></div><div class="kv" id="rule_try_candidate_counts"></div></div>
+        </div>
+      </div>
+      <div class="row rule-apply-row">
+        <button class="btn" id="rule_apply" disabled>确认生效</button>
+        <span class="meta" id="rule_apply_hint">先预览，再确认生效。</span>
+      </div>
+      <p class="meta" id="rule_msg" aria-live="polite"></p>
+
+      <h3>最近变更</h3>
+      <div id="rule_history"><div class="empty">加载中…</div></div>
+      <div id="rule_rb_preview" class="rule-rollback" hidden>
+        <h3>回滚预览</h3>
+        <div id="rule_rb_warnings"></div>
+        <div id="rule_rb_diff"></div>
+        <div class="row">
+          <button class="btn danger sm" id="rule_rb_confirm" disabled>确认回滚</button>
+          <button class="btn ghost sm" id="rule_rb_cancel">取消</button>
+          <span class="meta" id="rule_rb_msg"></span>
+        </div>
+      </div>
+    </div>
     <div class="card">
       <h2>新建或更新应用</h2>
       <div class="row">
@@ -387,6 +467,12 @@
         <div class="copy-line"><code id="mcpCommand">/Applications/Tuomin.app/Contents/MacOS/tuomin-workbench --mcp-stdio</code><button class="btn ghost sm" id="copyMcp">复制</button></div>
         <p class="hint">任何支持 STDIO MCP 的客户端都可以用这条命令。命令从本机数据目录读取凭证；Tuomin 没在运行时会自动在后台启动。</p>
       </details>
+    </div>
+    <div class="card" id="officeAddinCard">
+      <h2>Word / WPS 插件</h2>
+      <p class="hint">在 Word 或 WPS 文字里打开侧栏，直接对当前文档脱敏、逐项复核和还原，不用导出再导入。插件页面由本机 Tuomin 提供，使用时 Tuomin 需要在运行。安装或移除后要完全退出并重新打开 Word / WPS 才生效。</p>
+      <div id="officeAddinHosts" class="agent-clients"><div class="empty">加载中…</div></div>
+      <p class="meta" id="officeAddinMsg" role="status"></p>
     </div>
     <div class="card">
       <h2>各应用的聊天端点</h2>
@@ -545,11 +631,26 @@ const ERROR_GUIDE = {
   cancelled: "已终止，本次没有生成结果。",
   readonly_placeholder: "占位符位于只读结构中，无法回填。请检查文件是否经过改动。",
   unknown_placeholder: "回答里有本任务没有的占位符，可能选错了任务或 AI 改写了占位符。请核对后重试。",
-  altered_placeholder: "回答里的占位符被改写过（如大小写或编号变化）。请改回原样后重试。",
+  altered_placeholder: "回答里有像占位符、却认不出对应哪一个的写法（可能被 AI 改坏了）。请改回 <ORG_001> 这样的原样后重试。",
   missing_placeholder: "脱敏文本里少了部分占位符，可能被编辑过。请核对差异后确认回填。",
   duplicated_placeholder: "占位符出现次数与脱敏时不一致，可能被编辑过。请核对差异后确认回填。",
+  stale_base: "规则在预览之后被改过（可能是别处保存或回滚了）。请重新预览，核对后再确认。",
+  draft_base_stale: "AI 拿到的是旧规则（草案里的 base_version 已过期），重新预览也不会变。请重新点「复制提示词」，让 AI 按现在的规则重写草案。",
+  required_detector_unavailable: "该应用的规则要求本地识别模型（NER），但模型还没就绪。请稍等模型加载完成后重试；Lite 版不含模型，请改用其他应用或 Full 版。",
+  profile_unavailable: "应用的规则配置无效，已停止处理。请到「应用与档位」检查该应用的规则（或重新选择敏感级）后重试。",
+  draft_changed: "草案与预览时的内容不一致。请重新预览，核对后再确认。",
+  relax_not_confirmed: "还有放宽项没有勾选确认。请在对照表里逐项勾选后再确认。",
+  unsupported_derived_format: "PDF 和图片里的文字没法按原版式还原，请让 AI 输出 Word、PPT、Excel 或 Markdown 再导入。",
+  legacy_format: "这是旧版 Office 文件，请先另存为 docx / xlsx / pptx 再导入。",
+  unsupported_encoding: "请把文件另存为 UTF-8 编码后再试。",
   placeholder_split_across_runs: "占位符在 Word 里被拆成了多段（通常是编辑或拼写检查造成）。请在 Word 中重新输入该占位符后再试。",
+  placeholder_crosses_revision: "有占位符横跨 Word 的修订记录（一部分被删除、一部分是插入的），无法确定原本是哪一个。请在 Word 里接受或拒绝这些修订后再试。",
 };
+function errorCode(data) {
+  data = data || {};
+  const detailObj = data.detail && typeof data.detail === "object" && !Array.isArray(data.detail) ? data.detail : null;
+  return (data.error && data.error.code) || (detailObj && typeof detailObj.code === "string" && detailObj.code) || (typeof data.detail === "string" && data.detail.split(":")[0].trim()) || "";
+}
 function explainError(data, status) {
   data = data || {};
   const types = Array.isArray(data.error_types) ? data.error_types : [];
@@ -557,12 +658,16 @@ function explainError(data, status) {
     const known = types.map((t) => ERROR_GUIDE[t]).filter(Boolean);
     return known.length ? known.join(" ") : "回填被阻断：" + types.join("、");
   }
-  const code = (data.error && data.error.code) || (typeof data.detail === "string" && data.detail.split(":")[0].trim()) || "";
-  const raw = (data.error && data.error.message) || data.detail || "";
+  const code = errorCode(data);
+  // FastAPI 的 detail 可能是字符串，也可能是 {code, message} 对象；数组（422 校验错误）不直接展示。
+  const detailObj = data.detail && typeof data.detail === "object" && !Array.isArray(data.detail) ? data.detail : null;
+  const raw = (data.error && data.error.message) || (detailObj ? String(detailObj.message || "") : (typeof data.detail === "string" ? data.detail : "")) || "";
   const guide = ERROR_GUIDE[code];
   const detail = raw && raw.includes("（") ? raw.slice(raw.indexOf("（")) : "";
   if (guide) return guide + (detail ? " " + detail : "");
   if (status === 401) return "管理 Token 无效或未设置，请到「设置」页填写。";
+  // 管理端（如规则助手）的 {code, message} 带有中文原因：5xx 也照实显示，不要吞成“内部出错”。
+  if (status >= 500 && detailObj && detailObj.message) return String(detailObj.message) + "（HTTP " + status + "）。";
   if (status >= 500) return "本机服务内部出错（HTTP " + status + "）。请重试；若反复出现，到「记录」页复制 task_id 反馈。";
   return (raw ? raw + "。" : "") + "处理失败" + (status ? "（HTTP " + status + "）" : "") + "。请重试；若反复出现，到「记录」页复制调用信息反馈。";
 }
@@ -595,8 +700,8 @@ async function api(method, path, body) {
   if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   const r = await fetch(path, opt);
   const data = await r.json().catch(() => ({}));
-  if (r.status === 401) throw new Error("管理 Token 无效或未设置，请到「设置」页填写。");
-  if (!r.ok) throw new Error(explainError(data, r.status));
+  if (r.status === 401) throw Object.assign(new Error("管理 Token 无效或未设置，请到「设置」页填写。"), { status: 401, code: "" });
+  if (!r.ok) throw Object.assign(new Error(explainError(data, r.status)), { status: r.status, code: errorCode(data) });
   return data;
 }
 
@@ -747,18 +852,43 @@ function renderAppsTable(apps) {
   if (!apps.length) { $("#appsArea").innerHTML = "<div class='empty'>暂无应用。</div>"; return; }
   let h = "<table><thead><tr><th>名称</th><th>标识</th><th>档位/敏感级</th><th>词典</th><th></th></tr></thead><tbody>";
   for (const a of apps) {
-    const prof = a.profile ? (typeof a.profile === "string" ? a.profile : "(inline)") : (a.sensitivity || "strict");
+    const prof = a.profile
+      ? (typeof a.profile === "string" ? a.profile : (a.profile.name === "rule_assistant" ? "规则助手" : "(inline)"))
+      : (a.scenario ? "场景 " + a.scenario : (a.sensitivity || "strict"));
     h += `<tr><td><b>${esc(a.name || "—")}</b></td><td>${esc(a.app_id)}</td><td>${esc(prof)}</td><td>${a.has_dictionary ? "✓" : "—"}</td><td><button class="btn danger" data-delapp="${esc(a.app_id)}">删除</button></td></tr>`;
   }
   $("#appsArea").innerHTML = h + "</tbody></table>";
   $$("#appsArea [data-delapp]").forEach((b) => b.onclick = () => delApp(b.dataset.delapp));
 }
+// 已有应用只 PATCH 名称和敏感级，不再整条 PUT 冲掉词典、令牌等其他字段；
+// profile / scenario 优先于 sensitivity，改敏感级前须确认替换它们。
 async function saveApp() {
   const id = $("#a_id").value.trim(); if (!id) return toast("app_id 必填");
-  const entry = { sensitivity: $("#a_sens").value, dictionary: "dictionaries/" + id + ".json" };
-  const name = $("#a_name").value.trim(); if (name) entry.name = name;
-  try { await api("PUT", "/admin/apps/" + encodeURIComponent(id), entry); $("#a_id").value = $("#a_name").value = ""; toast("已保存"); refreshAll(); }
-  catch (e) { toast("失败：" + e.message); }
+  const route = "/admin/apps/" + encodeURIComponent(id);
+  const name = $("#a_name").value.trim(), sensitivity = $("#a_sens").value;
+  let existing = null;
+  try { existing = (await api("GET", route)).entry || {}; }
+  catch (e) { if (e.status !== 404) return toast("失败：" + e.message); }
+  try {
+    if (existing) {
+      const patch = { sensitivity };
+      if (name) patch.name = name;
+      if (existing.profile != null || existing.scenario != null) {
+        const message = existing.profile != null && typeof existing.profile !== "string"
+          ? "该应用使用自定义规则，改敏感级会替换它，继续？"
+          : "该应用使用" + (existing.profile != null ? "档位「" + existing.profile : "场景「" + existing.scenario) + "」，改敏感级会替换它，继续？";
+        if (!confirm(message)) return;
+        if (existing.profile != null) patch.profile = null;
+        if (existing.scenario != null) patch.scenario = null;
+      }
+      await api("PATCH", route, patch);
+    } else {
+      const entry = { sensitivity, dictionary: "dictionaries/" + id + ".json" };
+      if (name) entry.name = name;
+      await api("PUT", route, entry);
+    }
+    $("#a_id").value = $("#a_name").value = ""; toast("已保存"); refreshAll();
+  } catch (e) { toast("失败：" + e.message); }
 }
 async function delApp(id) {
   if (!confirm("删除应用 " + id + "？（不会删除其词典文件）")) return;
@@ -766,6 +896,385 @@ async function delApp(id) {
   catch (e) { toast("失败：" + e.message); }
 }
 $("#a_save").onclick = saveApp;
+
+// --- rule assistant: 规则助手 ---
+// 服务端返回的一切文字（标签中文名、提示、警告、AI 的说明、试跑结果）都经 esc()/textContent 输出；
+// AI 草案是不可信输入，只交给服务端解析，前端不执行、不拼进 HTML。
+const RULE = { catalog: null, keep: null, prompt: null, promptSeq: 0, preview: null, previewSeq: 0, rollback: null, busy: false, loadSeq: 0 };
+const RULE_DRAFT_MAX_BYTES = 32 * 1024, RULE_TRY_MAX_CHARS = 20000;
+const RULE_SOURCE_TEXT = { template: "模板", draft: "AI 草案", rollback: "回滚" };
+const ruleHelpers = () => TuominShellHelpers;
+function ruleTarget() {
+  const key = $("#rule_target").value;
+  return (RULE.catalog && (RULE.catalog.targets || []).find((t) => t.key === key)) || null;
+}
+function ruleCatalogItem(label) { return ((RULE.catalog && RULE.catalog.catalog) || []).find((c) => c.label === label) || null; }
+function ruleItemName(key) {
+  key = String(key);
+  if (key.startsWith("field:")) return ruleHelpers().ruleFieldName(key.slice(6));
+  const item = ruleCatalogItem(key);
+  return item && item.name ? item.name : key;
+}
+function ruleVerbClass(verb) {
+  const v = verb && typeof verb === "object" ? (verb.verb || verb.action) : verb;
+  return v === "keep" ? "keep" : v === "block" ? "block" : v === "depends" ? "depends" : "replace";
+}
+function ruleChecked(container) {
+  return new Set([...$$(container + " [data-rule-confirm]")].filter((b) => b.checked).map((b) => b.dataset.ruleConfirm));
+}
+// 把预览 / 回滚 dry_run 的结果整理成 {apps:[{app_id, rows}], relaxed, changed}；
+// relaxed 取服务端清单与各行放宽项的并集，宁可多确认一项也不漏。
+function ruleDiffModel(data) {
+  data = data && typeof data === "object" ? data : {};
+  let apps = [];
+  if (Array.isArray(data.apps)) apps = data.apps.filter((a) => a && typeof a === "object").map((a) => ({ app_id: a.app_id, diff: a.diff }));
+  else if (data.apps && typeof data.apps === "object") apps = Object.entries(data.apps).map(([app_id, diff]) => ({ app_id, diff }));
+  else if (data.diff) apps = [{ app_id: "", diff: data.diff }];
+  const H = ruleHelpers(), relaxed = new Set(Array.isArray(data.relaxed) ? data.relaxed.map(String) : []);
+  const model = apps.map((a) => ({ app_id: a.app_id, rows: H.ruleDiffRows(a.diff) }));
+  for (const a of model) for (const r of a.rows) if (r.relaxed) relaxed.add(r.key);
+  const rows = model.reduce((n, a) => n + a.rows.length, 0);
+  return { apps: model, relaxed: [...relaxed], changed: Math.max(rows, relaxed.size, Number(data.changed_count) || 0) };
+}
+function ruleDiffHtmlFor(model) {
+  const H = ruleHelpers(), rendered = new Set();
+  let html = "";
+  for (const a of model.apps) {
+    a.rows.forEach((r) => { if (r.relaxed) rendered.add(r.key); });
+    if (model.apps.length > 1) html += `<h3>应用：${esc(a.app_id)}</h3>`;
+    html += H.ruleDiffHtml(a.rows);
+  }
+  const extra = model.relaxed.filter((k) => !rendered.has(k));
+  if (extra.length) {
+    html += "<h3>其他放宽项</h3>" + H.ruleDiffHtml(extra.map((k) => ({ kind: "other", key: k, label: k, name: ruleItemName(k), dimensionName: "—", beforeText: "—", afterText: "—", change: "relaxed", relaxed: true, custom: false, warning: "" })));
+  }
+  if (!model.apps.length && !extra.length) html = "<div class='empty'>与现在的规则相比没有变化。</div>";
+  if (model.relaxed.length) html = `<div class="rule-relax-note">有 ${model.relaxed.length} 项放宽（标红）：放宽后这些信息会以明文发给 AI。请逐项勾选“确认”，全部勾选后才能生效。</div>` + html;
+  return html;
+}
+// 同一放宽项可能在多个应用的表里各出现一次，勾一处同步全部。
+function ruleBindConfirms(container, onChange) {
+  const boxes = [...$$(container + " [data-rule-confirm]")];
+  boxes.forEach((b) => b.onchange = () => {
+    boxes.forEach((other) => { if (other.dataset.ruleConfirm === b.dataset.ruleConfirm) other.checked = b.checked; });
+    onChange();
+  });
+}
+function ruleApplyState() {
+  const btn = $("#rule_apply"), hint = $("#rule_apply_hint");
+  if (!btn) return;
+  const p = RULE.preview, demo = !!window.__tuominDemo;
+  const unconfirmed = p ? p.model.relaxed.filter((k) => !ruleChecked("#rule_diff").has(k)).length : 0;
+  // 草案自带的 base_version 过期：服务端一定拒绝，重新预览也没用，要让 AI 按新规则重写。
+  const stale = !!p && (Array.isArray(p.response.warnings) ? p.response.warnings : []).some((w) => w && w.code === "stale_base");
+  const ready = !!p && !stale && !RULE.busy && !demo && p.model.changed > 0 && ruleHelpers().ruleRelaxedConfirmed(p.model.relaxed, ruleChecked("#rule_diff"));
+  btn.disabled = !ready;
+  if (hint) hint.textContent = demo ? "演示模式下不能修改规则。" : !p ? "先预览，再确认生效。"
+    : stale ? "草案基于旧规则，请重新点「复制提示词」让 AI 按现在的规则重写。" : !p.model.changed ? "与现在的规则相比没有变化，无需生效。"
+    : unconfirmed ? `还有 ${unconfirmed} 项放宽没有勾选确认。` : RULE.busy ? "正在处理…" : "确认后立即写入，已打开的代理会话需新建后才用新规则。";
+}
+function ruleRbState() {
+  const btn = $("#rule_rb_confirm");
+  if (!btn) return;
+  const rb = RULE.rollback;
+  btn.disabled = !rb || RULE.busy || !!window.__tuominDemo || !rb.model.changed || !ruleHelpers().ruleRelaxedConfirmed(rb.model.relaxed, ruleChecked("#rule_rb_diff"));
+}
+function ruleInvalidate() {
+  RULE.previewSeq++;
+  RULE.preview = null;
+  $("#rule_preview").hidden = true;
+  $("#rule_diff").innerHTML = $("#rule_warnings").innerHTML = $("#rule_note").innerHTML = "";
+  $("#rule_preview_head").textContent = "";
+  $("#rule_try_out").hidden = true;
+  $("#rule_try_current").innerHTML = $("#rule_try_candidate").innerHTML = "";
+  $("#rule_try_current_counts").innerHTML = $("#rule_try_candidate_counts").innerHTML = "";
+  ruleApplyState();
+}
+function ruleRollbackReset() {
+  RULE.rollback = null;
+  $("#rule_rb_preview").hidden = true;
+  $("#rule_rb_diff").innerHTML = $("#rule_rb_warnings").innerHTML = "";
+  $("#rule_rb_msg").textContent = "";
+  ruleRbState();
+}
+async function ruleLoad() {
+  if (!$("#rule_target")) return;
+  const seq = ++RULE.loadSeq;
+  try {
+    const data = await api("GET", "/admin/rules/catalog");
+    if (seq !== RULE.loadSeq) return;
+    RULE.catalog = data && typeof data === "object" ? data : {};
+    const sel = $("#rule_target"), previous = sel.value;
+    sel.innerHTML = "";
+    for (const t of RULE.catalog.targets || []) sel.appendChild(new Option(t.label || t.key, t.key));
+    if ([...sel.options].some((o) => o.value === previous)) sel.value = previous;
+    ruleRenderKeep();
+    ruleRenderTarget();
+    // 目标或基线变了，旧预览作废：确认生效时必须对应当前规则。
+    const t = ruleTarget(), p = RULE.preview;
+    if (p && (!t || p.request.target !== t.key || p.response.base_version !== t.base_version)) ruleInvalidate();
+    if (RULE.rollback && (!t || RULE.rollback.target !== t.key)) ruleRollbackReset();
+    ruleApplyState();
+    ruleRbState();
+    ruleFetchPrompt();
+    ruleLoadHistory();
+  } catch (e) {
+    if (seq !== RULE.loadSeq) return;
+    RULE.catalog = null;
+    $("#rule_current").innerHTML = "<div class='empty'>" + esc("规则助手暂不可用：" + e.message) + "</div>";
+    ruleInvalidate();
+  }
+}
+function ruleRenderKeep() {
+  const box = $("#rule_keep"), tpl = ((RULE.catalog && RULE.catalog.templates) || [])[0];
+  if (!tpl) { box.innerHTML = "<div class='empty'>没有可用的模板。</div>"; $("#rule_tpl_preview").disabled = true; return; }
+  $("#rule_tpl_preview").disabled = false;
+  const options = (tpl.keep_options || []).map((o) => typeof o === "string" ? o : o && o.label).filter((o) => typeof o === "string" && o);
+  if (!RULE.keep) RULE.keep = new Set((tpl.default_keep || []).map(String));
+  for (const k of [...RULE.keep]) if (!options.includes(k)) RULE.keep.delete(k);
+  const groups = new Map();
+  for (const label of options) {
+    const item = ruleCatalogItem(label), dim = (item && item.dimension) || "";
+    if (!groups.has(dim)) groups.set(dim, []);
+    groups.get(dim).push({ label, name: (item && item.name) || label, hint: (item && item.hint) || "" });
+  }
+  box.innerHTML = [...groups].map(([dim, items]) => `<div class="rule-keep-group"><span class="meta">${esc(ruleHelpers().ruleDimensionName(dim))}</span>` +
+    items.map((i) => `<label class="ck" title="${esc(i.hint)}"><input type="checkbox" data-rule-keep="${esc(i.label)}"${RULE.keep.has(i.label) ? " checked" : ""} /> ${esc(i.name)}</label>`).join("") + "</div>").join("")
+    || "<div class='empty'>模板没有可保留的项目。</div>";
+  $$("#rule_keep [data-rule-keep]").forEach((b) => b.onchange = () => {
+    if (b.checked) RULE.keep.add(b.dataset.ruleKeep); else RULE.keep.delete(b.dataset.ruleKeep);
+    if (RULE.preview && RULE.preview.request.template) ruleInvalidate();
+  });
+}
+function ruleTargetBroken(t) { return !!(t && t.error); }
+function ruleRenderTarget() {
+  const t = ruleTarget(), box = $("#rule_current");
+  $("#rule_target_apps").textContent = t ? "涉及应用：" + (t.apps || []).join("、") : "";
+  // 目标不可用（没有目标，或规则配置无效）时不能预览、复制提示词。
+  const broken = !t || ruleTargetBroken(t), hasTpl = !!((RULE.catalog && RULE.catalog.templates) || [])[0];
+  $("#rule_tpl_preview").disabled = broken || !hasTpl;
+  $("#rule_draft_preview").disabled = broken;
+  $("#rule_copy_prompt").disabled = broken;
+  if (!t) { box.innerHTML = "<div class='empty'>还没有可调整规则的应用。</div>"; return; }
+  if (ruleTargetBroken(t)) {
+    box.innerHTML = `<div class="rule-warning" title="${esc(t.error)}">该目标有应用的规则配置无效，暂时不能调整。请先在下方应用列表里修复（例如重新选择敏感级）后再用规则助手。</div>`;
+    return;
+  }
+  const current = t.current && typeof t.current === "object" ? t.current : {};
+  const generalized = new Set(Array.isArray(t.generalized) ? t.generalized.map(String) : []);
+  const mixed = new Set(Array.isArray(t.mixed) ? t.mixed.map(String) : []);
+  const groups = new Map(), seen = new Set();
+  const push = (dim, entry) => { if (!groups.has(dim)) groups.set(dim, []); groups.get(dim).push(entry); };
+  const entry = (label, name, verb, hint) => ({
+    name, hint: mixed.has(label) ? (hint ? hint + "；" : "") + "目标内各应用的处理不一致，这里显示的是第一个应用的" : hint,
+    verb: generalized.has(label) ? { verb, generalized: true } : verb, mixed: mixed.has(label),
+  });
+  for (const c of RULE.catalog.catalog || []) { seen.add(c.label); push(c.dimension || "", entry(c.label, c.name || c.label, current[c.label], c.hint || "")); }
+  for (const [label, verb] of Object.entries(current)) if (!seen.has(label)) push("", entry(label, label, verb, "自定义标签"));
+  const H = ruleHelpers();
+  box.innerHTML = "<table class='rule-current'><tbody>" + [...groups].map(([dim, items]) => `<tr><td>${esc(H.ruleDimensionName(dim))}</td><td class="rule-pills">` +
+    items.map((i) => `<span class="rule-pill ${ruleVerbClass(i.verb)}" title="${esc(i.hint)}">${esc(i.name)}：${esc(H.ruleVerbText(i.verb))}${i.mixed ? "（各应用不一致）" : ""}</span>`).join("") + "</td></tr>").join("") + "</tbody></table>";
+}
+function ruleTargetChanged() {
+  ruleInvalidate();
+  ruleRollbackReset();
+  ruleRenderTarget();
+  ruleFetchPrompt();
+  ruleLoadHistory();
+}
+// 提示词在切换目标时预取，点击复制时同步写剪贴板（WKWebView 只认用户手势里的同步调用）。
+async function ruleFetchPrompt() {
+  const t = ruleTarget();
+  if (!t) { RULE.prompt = null; $("#rule_prompt_state").textContent = ""; return; }
+  if (ruleTargetBroken(t)) { RULE.prompt = null; RULE.promptSeq++; $("#rule_prompt_state").textContent = "该目标的规则配置无效，修复后才能复制提示词。"; return; }
+  if (RULE.prompt && RULE.prompt.target === t.key && RULE.prompt.base === t.base_version) return;
+  const seq = ++RULE.promptSeq;
+  RULE.prompt = null;
+  $("#rule_prompt_text").hidden = true; $("#rule_prompt_text").value = "";
+  $("#rule_prompt_state").textContent = "正在准备提示词…";
+  try {
+    const data = await api("GET", "/admin/rules/prompt?target=" + encodeURIComponent(t.key));
+    if (seq !== RULE.promptSeq) return;
+    const hits = Number(data && data.self_check && data.self_check.hits) || 0;
+    RULE.prompt = { target: t.key, base: t.base_version, text: String((data && data.prompt) || "") };
+    $("#rule_prompt_state").textContent = "提示词已就绪" + (hits ? `，自检已隐藏 ${hits} 处疑似敏感内容` : "") + "。";
+  } catch (e) { if (seq === RULE.promptSeq) $("#rule_prompt_state").textContent = "提示词准备失败：" + e.message; }
+}
+function ruleExecCopy(text) {
+  if (!document.execCommand || !document.body || !document.createElement) return false;
+  const ta = document.createElement("textarea");
+  ta.value = text; ta.setAttribute("readonly", "");
+  ta.style.position = "fixed"; ta.style.top = "0"; ta.style.left = "-9999px"; ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  let ok = false;
+  try { ta.select(); ok = !!document.execCommand("copy"); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+function ruleCopyPrompt() {
+  const t = ruleTarget(), p = RULE.prompt;
+  if (ruleTargetBroken(t)) return toast("该目标的规则配置无效，请先修复");
+  if (!t || !p || p.target !== t.key || !p.text) { toast("提示词还在准备，请稍后再点"); ruleFetchPrompt(); return; }
+  const text = p.text;
+  const done = () => { $("#rule_prompt_text").hidden = true; $("#rule_prompt_state").textContent = "已复制。贴给本机的 AI 工具，按它的提问回答即可。"; toast("提示词已复制"); };
+  const manual = () => {
+    const ta = $("#rule_prompt_text");
+    ta.value = text; ta.hidden = false; ta.focus(); ta.select();
+    $("#rule_prompt_state").textContent = "无法自动写入剪贴板，已展开提示词并全选，请按 ⌘C（Windows 为 Ctrl+C）手动复制。";
+  };
+  if (ruleExecCopy(text)) return done();
+  let pending = null;
+  try { pending = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : null; } catch { pending = null; }
+  if (pending && typeof pending.then === "function") pending.then(done, manual);
+  else manual();
+}
+function ruleRequest(source) {
+  const t = ruleTarget();
+  if (!t) throw new Error("请先选择规则作用的目标");
+  if (source === "template") return { target: t.key, template: { keep: [...(RULE.keep || [])] } };
+  const draft = $("#rule_draft").value.trim();
+  if (!draft) throw new Error("请先粘贴 AI 给出的规则草案");
+  if (new TextEncoder().encode(draft).length > RULE_DRAFT_MAX_BYTES) throw new Error("草案超过 32 KB，请让 AI 只输出一个草案代码块");
+  return { target: t.key, draft };
+}
+async function rulePreview(source) {
+  if (ruleTargetBroken(ruleTarget())) return toast("该目标的规则配置无效，请先修复");
+  let request;
+  try { request = ruleRequest(source); } catch (e) { return toast(e.message); }
+  ruleInvalidate();
+  const seq = RULE.previewSeq;
+  $("#rule_msg").textContent = "正在生成预览…";
+  try {
+    const data = await api("POST", "/admin/rules/preview", request);
+    if (seq !== RULE.previewSeq) return;
+    RULE.preview = { request, response: data || {}, model: ruleDiffModel(data) };
+    ruleRenderPreview();
+    $("#rule_msg").textContent = "";
+  } catch (e) { if (seq === RULE.previewSeq) $("#rule_msg").textContent = "预览失败：" + e.message; }
+}
+function ruleRenderPreview() {
+  const p = RULE.preview, data = p.response, t = ruleTarget();
+  $("#rule_preview_head").textContent = "来源：" + (RULE_SOURCE_TEXT[data.source] || (p.request.template ? "模板" : "AI 草案")) +
+    " · 作用于：" + (t ? t.label || t.key : p.request.target) + " · 共 " + p.model.changed + " 处变化";
+  $("#rule_diff").innerHTML = ruleDiffHtmlFor(p.model);
+  ruleBindConfirms("#rule_diff", ruleApplyState);
+  const warnings = (Array.isArray(data.warnings) ? data.warnings : []).map((w) => w && typeof w === "object" ? (w.message || w.code || "") : String(w || "")).filter(Boolean);
+  $("#rule_warnings").innerHTML = warnings.map((w) => `<div class="rule-warning">${esc(w)}</div>`).join("");
+  const note = typeof data.note === "string" ? data.note.trim() : "";
+  $("#rule_note").innerHTML = note ? `<div class="rule-note"><div class="meta">AI 的说明，仅供参考；实际改动以上面的对照表为准。</div><div class="rule-note-body">${esc(note)}</div></div>` : "";
+  $("#rule_preview").hidden = false;
+  ruleApplyState();
+}
+async function ruleTry() {
+  const p = RULE.preview;
+  if (!p) return toast("请先预览，再试跑");
+  const text = $("#rule_try_text").value;
+  if (!text.trim()) return toast("请先粘贴一段试跑文字");
+  if (text.length > RULE_TRY_MAX_CHARS) return toast("试跑文字不能超过 20000 字");
+  const seq = RULE.previewSeq, btn = $("#rule_try");
+  btn.disabled = true;
+  try {
+    const data = await api("POST", "/admin/rules/try", { ...p.request, text });
+    if (seq !== RULE.previewSeq) return;
+    for (const [side, out, counts] of [["current", "#rule_try_current", "#rule_try_current_counts"], ["candidate", "#rule_try_candidate", "#rule_try_candidate_counts"]]) {
+      const r = (data && data[side]) || {};
+      $(out).innerHTML = r.redacted_text ? highlightPH(String(r.redacted_text)) : '<span class="empty">（空）</span>';
+      $(counts).innerHTML = Object.entries(r.label_counts && typeof r.label_counts === "object" ? r.label_counts : {})
+        .map(([label, n]) => `<span class="k">${esc(ruleItemName(label))} <b>${esc(Number(n) || 0)}</b></span>`).join("");
+    }
+    $("#rule_try_out").hidden = false;
+  } catch (e) { if (seq === RULE.previewSeq) toast("试跑失败：" + e.message); }
+  finally { btn.disabled = false; }
+}
+async function ruleApply() {
+  const p = RULE.preview;
+  if (!p || RULE.busy) return;
+  if (window.__tuominDemo) return toast("演示模式下不能修改规则");
+  const checked = ruleChecked("#rule_diff");
+  if (!ruleHelpers().ruleRelaxedConfirmed(p.model.relaxed, checked)) return toast("请先逐项勾选确认放宽项");
+  const body = { ...p.request, draft_hash: p.response.draft_hash, base_version: p.response.base_version, confirm_relaxed: p.model.relaxed.filter((k) => checked.has(k)) };
+  RULE.busy = true; ruleApplyState();
+  $("#rule_msg").textContent = "正在写入规则…";
+  try {
+    const res = await api("POST", "/admin/rules/apply", body);
+    const note = (res && typeof res.note === "string" && res.note) || "已打开的代理会话仍用旧规则，新建会话后生效";
+    if (p.request.draft) $("#rule_draft").value = "";
+    ruleInvalidate();
+    $("#rule_msg").textContent = "规则已生效。" + note + "。";
+    toast("规则已生效。" + note);
+    refreshAll();
+  } catch (e) {
+    $("#rule_msg").textContent = "未生效：" + e.message;
+    if (e.code === "stale_base" || e.code === "draft_changed" || e.code === "draft_base_stale") { ruleInvalidate(); ruleLoad(); }
+  } finally { RULE.busy = false; ruleApplyState(); ruleRbState(); }
+}
+async function ruleLoadHistory() {
+  const t = ruleTarget(), box = $("#rule_history");
+  if (!t) { box.innerHTML = "<div class='empty'>还没有变更记录。</div>"; return; }
+  try {
+    const data = await api("GET", "/admin/rules/history?target=" + encodeURIComponent(t.key) + "&limit=20");
+    if (!ruleTarget() || ruleTarget().key !== t.key) return;
+    const items = (Array.isArray(data) ? data : (data && (data.history || data.items)) || []).filter((h) => h && typeof h === "object");
+    if (!items.length) { box.innerHTML = "<div class='empty'>还没有变更记录。</div>"; return; }
+    const names = (list) => (Array.isArray(list) ? list : []).map(ruleItemName).join("、") || "—";
+    const when = (ts) => { const d = typeof ts === "number" ? new Date(ts < 1e12 ? ts * 1000 : ts) : new Date(ts); return isNaN(d.getTime()) ? String(ts || "") : d.toLocaleString(); };
+    const demo = !!window.__tuominDemo;
+    box.innerHTML = "<table><thead><tr><th>时间</th><th>来源</th><th>应用</th><th>放宽</th><th>收紧</th><th></th></tr></thead><tbody>" + items.map((h) =>
+      `<tr><td>${esc(when(h.ts))}</td><td>${esc(RULE_SOURCE_TEXT[h.source] || h.source || "")}${h.rolled_back_from ? '<div class="meta">撤销了一次变更</div>' : ""}</td><td>${esc((h.apps || []).join("、"))}</td>` +
+      `<td class="${(h.relaxed || []).length ? "rule-relaxed-text" : ""}">${esc(names(h.relaxed))}</td><td>${esc(names(h.tightened))}</td>` +
+      `<td><button class="btn ghost sm" data-rule-rollback="${esc(h.history_id)}"${demo ? " disabled" : ""}>回滚</button></td></tr>`).join("") + "</tbody></table>";
+    $$("#rule_history [data-rule-rollback]").forEach((b) => b.onclick = () => ruleRollbackPreview(b.dataset.ruleRollback));
+  } catch (e) { box.innerHTML = "<div class='empty'>" + esc("读取变更记录失败：" + e.message) + "</div>"; }
+}
+async function ruleRollbackPreview(id) {
+  if (window.__tuominDemo) return toast("演示模式下不能修改规则");
+  ruleRollbackReset();
+  const t = ruleTarget();
+  $("#rule_rb_preview").hidden = false;
+  $("#rule_rb_msg").textContent = "正在计算回滚会改动什么…";
+  try {
+    const data = await api("POST", "/admin/rules/rollback", { history_id: id, dry_run: true, confirm_relaxed: [] });
+    RULE.rollback = { id, target: t ? t.key : "", model: ruleDiffModel(data) };
+    const warnings = (data && Array.isArray(data.warnings) ? data.warnings : []).filter((w) => w && typeof w === "object");
+    $("#rule_rb_warnings").innerHTML = warnings.map((w) => String(w.message || w.code || "")).filter(Boolean).map((w) => `<div class="rule-warning">${esc(w)}</div>`).join("");
+    $("#rule_rb_diff").innerHTML = ruleDiffHtmlFor(RULE.rollback.model);
+    ruleBindConfirms("#rule_rb_diff", ruleRbState);
+    const since = warnings.some((w) => w.code === "changed_since");
+    $("#rule_rb_msg").textContent = !RULE.rollback.model.changed ? "与现在的规则相比没有变化，无需回滚。"
+      : since ? "注意：这次变更之后规则又被改过，回滚会一并撤销之后的改动。核对后点「确认回滚」。" : "核对后点「确认回滚」。";
+    if ($("#rule_rb_preview").scrollIntoView) $("#rule_rb_preview").scrollIntoView({ block: "nearest" });
+  } catch (e) { $("#rule_rb_msg").textContent = "无法预览回滚：" + e.message; }
+  ruleRbState();
+}
+async function ruleRollbackConfirm() {
+  const rb = RULE.rollback;
+  if (!rb || RULE.busy) return;
+  if (window.__tuominDemo) return toast("演示模式下不能修改规则");
+  const checked = ruleChecked("#rule_rb_diff");
+  if (!ruleHelpers().ruleRelaxedConfirmed(rb.model.relaxed, checked)) return toast("请先逐项勾选确认放宽项");
+  RULE.busy = true; ruleRbState(); ruleApplyState();
+  $("#rule_rb_msg").textContent = "正在回滚…";
+  try {
+    const res = await api("POST", "/admin/rules/rollback", { history_id: rb.id, dry_run: false, confirm_relaxed: rb.model.relaxed.filter((k) => checked.has(k)) });
+    const note = (res && typeof res.note === "string" && res.note) || "已打开的代理会话仍用旧规则，新建会话后生效";
+    ruleRollbackReset();
+    ruleInvalidate();
+    $("#rule_msg").textContent = "已回滚。" + note + "。";
+    toast("已回滚。" + note);
+    refreshAll();
+  } catch (e) { $("#rule_rb_msg").textContent = "回滚失败：" + e.message; }
+  finally { RULE.busy = false; ruleRbState(); ruleApplyState(); }
+}
+$("#rule_target").onchange = ruleTargetChanged;
+$("#rule_tpl_preview").onclick = () => rulePreview("template");
+$("#rule_draft_preview").onclick = () => rulePreview("draft");
+$("#rule_draft").addEventListener("input", () => { if (RULE.preview && RULE.preview.request.draft) ruleInvalidate(); });
+$("#rule_copy_prompt").onclick = ruleCopyPrompt;
+$("#rule_try").onclick = ruleTry;
+$("#rule_apply").onclick = ruleApply;
+$("#rule_rb_confirm").onclick = ruleRollbackConfirm;
+$("#rule_rb_cancel").onclick = ruleRollbackReset;
+window.TuominRuleAssistant = { refreshApplyState() { ruleApplyState(); ruleRbState(); } };
 
 // --- 词典：批量导入 / 导出 / 从结果学习 ---
 const DI = { lastBody: null };
@@ -871,6 +1380,44 @@ $("#f_learn").onclick = async () => {
   await loadTaskOptions(learnTask).catch(() => {}); dlFillTasks(learnTask); dlFind();
   $("#dictLearnCard").scrollIntoView({ block: "start" });
 };
+// --- Word / WPS 插件 ---
+const OFFICE_ADDIN_HOSTS = [
+  { key: "wps", name: "WPS 文字", where: "功能区「Tuomin 脱敏」→ 打开脱敏侧栏" },
+  { key: "word", name: "Microsoft Word", where: "「开始」选项卡 →「打开脱敏」" },
+];
+function officeAddinRender(d) {
+  const demo = !!window.__tuominDemo;
+  $("#officeAddinHosts").innerHTML = OFFICE_ADDIN_HOSTS.map((h) => {
+    const v = d[h.key] || {};
+    const stale = !!v.installed && v.current === false;
+    let state = "<span class='meta'>未安装</span>";
+    if (v.installed && !stale) state = "<span class='ok'>已安装</span>";
+    else if (stale) state = "<span class='warn'>端口或版本已变，需要更新</span>";
+    else if (!v.present) state = "<span class='meta'>没有找到 " + esc(h.name) + "（需要先打开过一次）</span>";
+    else if (h.key === "word" && v.supported === false) state = "<span class='meta'>这个系统暂不支持自动安装</span>";
+    const can = v.present && v.supported !== false && !demo;
+    const label = v.installed ? (stale ? "更新" : "重新安装") : "安装";
+    return `<div class="agent-client"><div><b>${esc(h.name)}</b> ${state}<div class="meta">${v.installed ? "入口：" + esc(h.where) : ""}</div></div>` +
+      `<div class="agent-actions"><button class="btn sm" data-office-install="${h.key}"${can ? "" : " disabled"}>${label}</button>` +
+      (v.installed ? `<button class="btn ghost sm" data-office-uninstall="${h.key}"${demo ? " disabled" : ""}>移除</button>` : "") + `</div></div>`;
+  }).join("");
+  $$("#officeAddinHosts [data-office-install]").forEach((b) => b.onclick = () => officeAddinAct("install", b.dataset.officeInstall));
+  $$("#officeAddinHosts [data-office-uninstall]").forEach((b) => b.onclick = () => officeAddinAct("uninstall", b.dataset.officeUninstall));
+  if (demo) $("#officeAddinMsg").textContent = "演示模式不会写入 Word 或 WPS 的配置。";
+}
+async function officeAddinLoad() {
+  if (!$("#officeAddinHosts")) return;
+  try { officeAddinRender(await api("GET", "/admin/office-addin")); }
+  catch (e) { $("#officeAddinHosts").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+async function officeAddinAct(action, host) {
+  const name = (OFFICE_ADDIN_HOSTS.find((h) => h.key === host) || {}).name || host;
+  try {
+    officeAddinRender(await api("POST", "/admin/office-addin/" + action, { host }));
+    $("#officeAddinMsg").textContent = (action === "install" ? "已安装到 " + name : "已从 " + name + " 移除") + "。请完全退出并重新打开 " + name + "。";
+  } catch (e) { $("#officeAddinMsg").textContent = e.message; }
+}
+
 // --- WorkBuddy 接入向导 ---
 async function wbFillApps(apps) {
   const sel = $("#w_app"); if (!sel) return;
@@ -1054,7 +1601,7 @@ $("#agentSkillZip").onclick = async () => {
   try { const r = await api("GET", "/admin/agents/skill.zip"); downloadB64(r.name, r.b64, "application/zip"); }
   catch (e) { toast("下载失败：" + e.message); }
 };
-$$("#tabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.tab === "onboard") agentLoad(); }));
+$$("#tabs button").forEach((b) => b.addEventListener("click", () => { if (b.dataset.tab === "onboard") { agentLoad(); officeAddinLoad(); } }));
 $("#w_status").onclick = wbPlan;
 $("#w_app").onchange = wbPlan;
 $("#w_create").onclick = wbCreate;
@@ -1625,16 +2172,198 @@ $("#r_confirm_btn").onclick = () => {
 $("#r_dl").onclick = () => download(RF.base + ".restored.md", RF.restored, "text/markdown");
 $("#r_dl_office").onclick = () => { if (RF.office) downloadB64(RF.office.name, RF.office.b64, RF.office.mime); };
 
+// --- derived refill: AI 新做的文件 ---
+// AI 拿脱敏内容新做的文件（格式可以和原文件不同）：先按文件里的占位符找出候选任务，
+// 再用那次脱敏的映射在本机还原。文件、任务或恢复包一变，之前的校验与确认全部作废。
+const DV = { file: null, b64: "", candidates: [], task: "", seq: 0, pending: null, out: null };
+function derivedHelpers() { return TuominShellHelpers; }
+const DERIVED_WARN_NOTE = '<div class="blocked-note warn">';
+async function fileToB64(f) {
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+function derivedResetResult() {
+  DV.pending = null; DV.out = null;
+  $("#r_derived_msg").innerHTML = "";
+  $("#r_derived_confirm_row").hidden = true;
+  $("#r_derived_confirm").checked = false;
+  $("#r_derived_confirm_btn").disabled = true;
+  $("#r_dl_derived").hidden = true; $("#r_dl_derived").disabled = true;
+}
+function derivedRefreshRun() {
+  $("#r_derived_run").disabled = !(DV.file && DV.b64 && (RF.pkg || DV.task));
+}
+function derivedFull(c) { return !!c && Number(c.unknown) === 0 && Number(c.matched) > 0; }
+function renderDerivedCandidates(data) {
+  const H = derivedHelpers(), box = $("#r_derived_candidates"), status = $("#r_derived_status");
+  const list = (Array.isArray(data && data.candidates) ? data.candidates : [])
+    .filter((c) => c && typeof c === "object" && typeof c.task === "string" && c.task);
+  const placeholders = Number(data && data.placeholders) > 0 ? Number(data.placeholders) : 0;
+  DV.candidates = list; DV.task = "";
+  if (!placeholders) {
+    box.innerHTML = "";
+    status.textContent = "文件里没有找到占位符。如果它确实来自脱敏内容，可能 AI 把占位符改得认不出了，请让 AI 保留 <ORG_001> 这样的占位符原样。";
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = "";
+    status.textContent = "文件里有 " + placeholders + " 个占位符，但本机没有找到对应的脱敏任务（映射可能已过期或被删除）。可以展开上方「改用恢复包文件」用备份还原。";
+    return;
+  }
+  const full = list.filter(derivedFull), ambiguous = data.ambiguous === true;
+  const recommended = !ambiguous && typeof data.recommended === "string" ? data.recommended : "";
+  const pre = recommended ? list.findIndex((c) => c.task === recommended && derivedFull(c)) : -1;
+  let html = "";
+  if (!full.length) html += DERIVED_WARN_NOTE + "⚠ 没有哪一次脱敏包含文件里的全部占位符，文件可能混用了多次脱敏的结果。目前不支持把多次脱敏合并还原，请让 AI 只用同一次脱敏的内容，或分别还原。</div>";
+  else if (ambiguous) html += '<div class="blocked-note">⚠ 有多个任务都含这些占位符且原值不同，选错会还原成错误的原值，请确认是哪一次脱敏。</div>';
+  html += list.map((c, i) => {
+    const ok = derivedFull(c);
+    return `<label class="derived-candidate${ok ? "" : " partial"}"><input type="radio" name="r_derived_task" data-derived-index="${i}"${i === pre ? " checked" : ""}${ok ? "" : " disabled"} /> <span>${esc(H.derivedCandidateLabel(c))}</span>${i === pre ? ' <span class="derived-tag">推荐</span>' : ""}</label>`;
+  }).join("");
+  box.innerHTML = html;
+  DV.task = pre >= 0 ? list[pre].task : "";
+  status.textContent = "文件里有 " + placeholders + " 个占位符。" +
+    (pre >= 0 ? "已选中推荐的任务，核对无误后点「还原」。" : (full.length ? "请选择是哪一次脱敏。" : ""));
+}
+async function derivedLoad() {
+  const seq = ++DV.seq, box = $("#r_derived_candidates"), status = $("#r_derived_status");
+  derivedResetResult();
+  DV.file = null; DV.b64 = ""; DV.candidates = []; DV.task = "";
+  box.innerHTML = ""; box.hidden = false;
+  derivedRefreshRun();
+  const f = $("#r_derived").files[0];
+  if (!f) { status.textContent = ""; return; }
+  const problem = derivedHelpers().derivedFormatProblem(f.name);
+  if (problem) { status.textContent = ""; $("#r_derived_msg").innerHTML = `<div class="blocked-note">⛔ ${esc(problem)}</div>`; return; }
+  status.textContent = "正在读取文件…";
+  let b64;
+  try { b64 = await fileToB64(f); }
+  catch { if (seq === DV.seq) status.textContent = "无法读取这个文件，请重新选择。"; return; }
+  if (seq !== DV.seq) return;
+  DV.file = f; DV.b64 = b64;
+  if (RF.pkg) {
+    box.hidden = true;
+    status.textContent = "已选择恢复包：将用恢复包还原，不需要选任务。";
+    derivedRefreshRun();
+    return;
+  }
+  status.textContent = "正在查找含这些占位符的脱敏任务…";
+  let data;
+  try { data = await api("POST", "/api/v1/documents/refill-candidates", { file_name: f.name, content_b64: b64 }); }
+  catch (e) {
+    if (seq !== DV.seq) return;
+    status.textContent = "";
+    $("#r_derived_msg").innerHTML = `<div class="blocked-note">${esc(e.message)}</div>`;
+    return;
+  }
+  if (seq !== DV.seq) return;
+  renderDerivedCandidates(data || {});
+  derivedRefreshRun();
+}
+function derivedStale(p) {
+  return $("#r_derived").files[0] !== p.file || DV.file !== p.file || RF.pkg !== p.pkg || (!p.pkg && DV.task !== p.task);
+}
+async function runDerived(flags) {
+  const H = derivedHelpers(), f = DV.file;
+  if (!f || !DV.b64 || $("#r_derived").files[0] !== f) return toast("请先选择 AI 做的文件");
+  const recoveryPackage = RF.pkg;
+  const task = recoveryPackage ? "" : DV.task;
+  if (!recoveryPackage && !task) return toast("请先选择是哪一次脱敏，或改用恢复包");
+  const pass = $("#r_pass").value;
+  if (recoveryPackage && !pass) return toast("请输入恢复包口令");
+  const confirm = flags && typeof flags === "object" ? flags : {};
+  const payload = { file_name: f.name, content_b64: DV.b64, confirm_normalized: confirm.normalized === true, confirm_empty: confirm.empty === true };
+  if (recoveryPackage) { payload.package = recoveryPackage; payload.passphrase = pass; }
+  const snapshot = { file: f, task, pkg: recoveryPackage };
+  const btn = $("#r_derived_run"); btn.disabled = true; btn.textContent = "处理中…";
+  derivedResetResult();
+  try {
+    const r = await fetch(recoveryPackage ? "/api/v1/documents/refill-derived" : taskRoute(task, "/refill-derived"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-tuomin-admin-token": getToken(), "X-Requested-With": "tuomin-ui" },
+      body: JSON.stringify(payload),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (r.status === 401) throw new Error("管理 Token 无效或未设置，请到「设置」页填写。");
+    if (derivedStale(snapshot)) { $("#r_derived_msg").textContent = "文件或任务已更换，请重新点击「还原」校验。"; return; }
+    if (r.ok && data.status === "needs_confirmation") {
+      const plan = H.derivedConfirmPlan(data, "文件");
+      $("#r_derived_msg").innerHTML = DERIVED_WARN_NOTE + "⚠ " + plan.lines.map(esc).join("<br>") + "</div>";
+      if (!plan.ok) return;
+      DV.pending = { ...snapshot, flags: plan.flags };
+      $("#r_derived_confirm_text").textContent = plan.confirmText;
+      $("#r_derived_confirm_row").hidden = false;
+      return;
+    }
+    if (!r.ok || data.status !== "ok") {
+      const types = Array.isArray(data.error_types) ? data.error_types : [];
+      const msg = types.length ? H.derivedBlockedText(types) : explainError(data, r.status);
+      const lines = H.derivedDiffLines(data.diff);
+      $("#r_derived_msg").innerHTML = `<div class="blocked-note">⛔ ${esc(msg)}</div>` +
+        (lines.length ? `<div class="kv" style="margin-top:12px">${lines.map((l) => `<span class="k">${esc(l)}</span>`).join("")}</div>` : "");
+      return;
+    }
+    if (typeof data.content_b64 !== "string" || !data.content_b64) throw new Error("未收到可用的还原文件，请重新处理。");
+    DV.out = { name: H.derivedOutputName(f.name, data.file_name), b64: data.content_b64,
+      mime: typeof data.mime === "string" && data.mime ? data.mime : "application/octet-stream" };
+    const kinds = H.derivedKindText(data.normalized), warns = H.derivedWarningsText(data.warnings, data.residual);
+    const restored = Number(data.restored_count) > 0 ? Number(data.restored_count) : 0;
+    $("#r_derived_msg").innerHTML = `<div class="kv" style="margin-top:12px"><span class="k">恢复条数 <b>${esc(restored)}</b></span>` +
+      (kinds ? `<span class="k">修复的写法 <b>${esc(kinds)}</b></span>` : "") + `<span class="k">保存为 <b>${esc(DV.out.name)}</b></span></div>` +
+      (warns.length ? DERIVED_WARN_NOTE + "⚠ " + warns.map(esc).join("<br>") + "</div>" : "");
+    $("#r_dl_derived").hidden = false; $("#r_dl_derived").disabled = false;
+    toast("还原完成，点「保存还原文件…」保存");
+  } catch (e) {
+    $("#r_derived_msg").innerHTML = `<div class="blocked-note">${esc(e.message)}</div>`;
+    toast("失败：" + e.message);
+  } finally { btn.textContent = "还原"; derivedRefreshRun(); }
+}
+$("#r_derived").onchange = () => derivedLoad();
+$("#r_derived_candidates").onchange = (e) => {
+  const target = e && e.target, i = target && target.dataset ? Number(target.dataset.derivedIndex) : NaN;
+  const c = Number.isInteger(i) ? DV.candidates[i] : null;
+  derivedResetResult();
+  DV.task = derivedFull(c) ? c.task : "";
+  derivedRefreshRun();
+};
+$("#r_derived_run").onclick = () => runDerived(null);
+$("#r_derived_confirm").onchange = () => { $("#r_derived_confirm_btn").disabled = !$("#r_derived_confirm").checked; };
+$("#r_derived_confirm_btn").onclick = () => {
+  const p = DV.pending;
+  if (!p) return toast("请先点「还原」校验");
+  if (!$("#r_derived_confirm").checked) return toast("请先勾选确认");
+  if (derivedStale(p)) {
+    derivedResetResult();
+    $("#r_derived_msg").textContent = "文件或任务已更换，请重新点击「还原」校验。";
+    return;
+  }
+  return runDerived(p.flags);
+};
+$("#r_dl_derived").onclick = () => { if (DV.out) downloadB64(DV.out.name, DV.out.b64, DV.out.mime); };
+{
+  // 恢复包换了：候选列表与校验都要重来（恢复包解析完成后再刷新）。
+  const pkgChange = $("#r_pkg").onchange;
+  $("#r_pkg").onchange = async () => {
+    if (pkgChange) await pkgChange();
+    if ($("#r_derived").files[0]) await derivedLoad();
+    else derivedResetResult();
+  };
+}
+
 // --- answer refill tab ---
-const AN = { revision: 0, textImport: 0, restored: null };
+const AN = { revision: 0, textImport: 0, restored: null, pending: null };
 function clearAnswerResult() {
   AN.revision++;
   AN.restored = null;
+  AN.pending = null;
   $("#an_out").textContent = "";
   $("#an_diff").textContent = "";
   $("#an_dl").disabled = true;
   $("#an_confirm_row").style.display = "none";
   $("#an_confirm").checked = false;
+  $("#an_confirm_btn").disabled = true;
   return AN.revision;
 }
 $("#an_text").oninput = () => { AN.textImport++; clearAnswerResult(); };
@@ -1663,14 +2392,16 @@ function renderAnswerSummary(s) {
   const unused = (s.unused || []).length ? `<span class="k">未使用 <b>${s.unused.map(esc).join("、")}</b></span>` : "";
   return `<div class="kv" style="margin-top:12px"><span class="k">恢复条数 <b>${s.restored_count}</b></span>${chips}${unused}</div>`;
 }
-async function doAnswerRefill(confirmEmpty) {
+// flags：{ empty, normalized } 只带用户刚勾选确认过的那几项。
+async function doAnswerRefill(flags) {
+  const confirm = flags && typeof flags === "object" ? flags : { empty: flags === true };
   const revision = clearAnswerResult();
   const text = $("#an_text").value;
   if (!text.trim()) return toast("请粘贴或导入 AI 回答");
   const packageFile = $("#an_pkg").files[0];
   const task = packageFile ? "" : selectedTask("#an_task");
   if (!packageFile && !task) return toast("请选择对应的任务，或改用恢复包");
-  const body = { answer_markdown: text, confirm_empty: confirmEmpty };
+  const body = { answer_markdown: text, confirm_empty: confirm.empty === true, confirm_normalized: confirm.normalized === true };
   if (packageFile) {
     body.passphrase = $("#an_pass").value;
     if (!body.passphrase) return toast("请输入恢复包口令");
@@ -1692,9 +2423,16 @@ async function doAnswerRefill(confirmEmpty) {
   }
   if (revision !== AN.revision) return;
   if (r.status === 401) throw new Error("管理 Token 无效或未设置，请到「设置」页填写。");
-  if (data.status === "needs_confirmation") {
-    $("#an_diff").innerHTML = `<div class="blocked-note" style="background:var(--warn-soft);color:var(--warn);border-color:#f3dcae">⚠ 回答中没有命中任何占位符：可能选错了任务，或 AI 确实没有引用。请确认后再继续。</div>` + renderAnswerSummary(data.summary);
-    $("#an_confirm_row").style.display = "";
+  AN.pending = null;
+  $("#an_confirm").checked = false; $("#an_confirm_btn").disabled = true;
+  if (r.ok && data.status === "needs_confirmation") {
+    const plan = TuominShellHelpers.derivedConfirmPlan(data, "回答");
+    $("#an_diff").innerHTML = `<div class="blocked-note warn">⚠ ${plan.lines.map(esc).join("<br>")}</div>` + renderAnswerSummary(data.summary);
+    if (plan.ok) {
+      AN.pending = { text, task, pkg: packageFile, flags: plan.flags };
+      $("#an_confirm_text").textContent = plan.confirmText;
+    }
+    $("#an_confirm_row").style.display = plan.ok ? "" : "none";
     return;
   }
   if (data.status === "blocked" || !r.ok) {
@@ -1710,10 +2448,19 @@ async function doAnswerRefill(confirmEmpty) {
   $("#an_confirm_row").style.display = "none";
   $("#an_dl").disabled = false; toast("回填完成");
 }
-$("#an_run").onclick = () => doAnswerRefill(false).catch((e) => toast("失败：" + e.message));
+$("#an_run").onclick = () => doAnswerRefill(null).catch((e) => toast("失败：" + e.message));
+$("#an_confirm").onchange = () => { $("#an_confirm_btn").disabled = !$("#an_confirm").checked; };
 $("#an_confirm_btn").onclick = () => {
+  const p = AN.pending;
+  if (!p) return toast("请先点「本地回填」校验");
   if (!$("#an_confirm").checked) return toast("请先勾选确认");
-  doAnswerRefill(true).catch((e) => toast("失败：" + e.message));
+  // 回答、任务或恢复包变了：确认作废，重新校验。
+  if ($("#an_text").value !== p.text || $("#an_pkg").files[0] !== p.pkg || (!p.pkg && selectedTask("#an_task") !== p.task)) {
+    AN.pending = null; $("#an_confirm_row").style.display = "none";
+    $("#an_diff").textContent = "回答或任务已更换，请重新点击「本地回填」校验。";
+    return;
+  }
+  return doAnswerRefill(p.flags).catch((e) => toast("失败：" + e.message));
 };
 $("#an_dl").onclick = () => {
   if (AN.restored !== null) download("answer.restored.md", AN.restored, "text/markdown");
@@ -1757,7 +2504,8 @@ $("#pv_pkg").onchange = async () => {
   const f = $("#pv_pkg").files[0]; PV.pkg = null;
   if (f) { try { PV.pkg = JSON.parse(await f.text()); } catch { toast("恢复包不是有效 JSON"); } }
 };
-async function pvRefill(confirmEmpty) {
+async function pvRefill(flags) {
+  const confirm = flags && typeof flags === "object" ? flags : { empty: flags === true };
   const text = $("#pv_ans_text").value;
   if (!text.trim()) return toast("请先导入或粘贴 AI 回答");
   const task = PV.pkg ? "" : selectedTask("#pv_task");
@@ -1767,13 +2515,22 @@ async function pvRefill(confirmEmpty) {
   const r = await fetch(PV.pkg ? "/api/v1/documents/refill-answer" : taskRoute(task, "/refill-answer"), {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-tuomin-admin-token": getToken(), "X-Requested-With": "tuomin-ui" },
-    body: JSON.stringify(PV.pkg ? { answer_markdown: text, package: PV.pkg, passphrase: pass, confirm_empty: confirmEmpty } : { answer_markdown: text, confirm_empty: confirmEmpty }),
+    body: JSON.stringify({ answer_markdown: text, ...(PV.pkg ? { package: PV.pkg, passphrase: pass } : {}),
+      confirm_empty: confirm.empty === true, confirm_normalized: confirm.normalized === true }),
   });
   const data = await r.json().catch(() => ({}));
   if (r.status === 401) throw new Error("管理 Token 无效或未设置。");
-  if (data.status === "needs_confirmation") {
-    $("#pv_msg").innerHTML = `<div class="blocked-note" style="background:var(--warn-soft);color:var(--warn);border-color:#f3dcae">⚠ 未命中任何占位符。<button class="btn sm" id="pv_force">确认按原文返回</button></div>`;
-    $("#pv_force").onclick = () => pvRefill(true).catch((e) => toast("失败：" + e.message));
+  if (r.ok && data.status === "needs_confirmation") {
+    const plan = TuominShellHelpers.derivedConfirmPlan(data, "回答"), pkg = PV.pkg;
+    $("#pv_msg").innerHTML = `<div class="blocked-note warn">⚠ ${plan.lines.map(esc).join("<br>")}` +
+      (plan.ok ? ` <button class="btn sm" id="pv_force">${esc(plan.confirmText.replace(/^我已核对：/, "确认："))}</button>` : "") + `</div>`;
+    if (plan.ok) $("#pv_force").onclick = () => {
+      if ($("#pv_ans_text").value !== text || PV.pkg !== pkg || (!pkg && selectedTask("#pv_task") !== task)) {
+        $("#pv_msg").textContent = "回答或任务已更换，请重新点击「回填 AI 回答」校验。";
+        return;
+      }
+      pvRefill(plan.flags).catch((e) => toast("失败：" + e.message));
+    };
     return;
   }
   if (data.status === "blocked" || !r.ok) {
@@ -1868,7 +2625,10 @@ async function delJob(taskId) {
 $("#rec_refresh").onclick = loadRecords;
 $$("#tabs button").forEach((b) => { if (b.dataset.tab === "records") b.addEventListener("click", loadRecords); });
 
-function refreshAll() { loadSettings().then(loadAppsIntoSelectors).then(() => { if ($("#tab-onboard") && $("#tab-onboard").classList.contains("active")) wbPlan(); }).catch((e) => toast(e.message)); }
+function refreshAll() {
+  loadSettings().then(loadAppsIntoSelectors).then(() => { if ($("#tab-onboard") && $("#tab-onboard").classList.contains("active")) wbPlan(); }).catch((e) => toast(e.message));
+  ruleLoad();
+}
 refreshTokenMeta();
 // 原生壳在页面加载后才注入 Token，并会自行调用 refreshAll()；没有 Token 时不先发一轮注定 401 的请求。
 if (getToken()) refreshAll();

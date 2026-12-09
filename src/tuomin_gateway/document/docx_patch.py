@@ -8,6 +8,17 @@ import zipfile
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
+from tuomin_gateway.document.derived_refill import (
+    STATUS_BLOCKED,
+    STATUS_NEEDS_CONFIRMATION,
+    LocateResult,
+    PlaceholderMatch,
+    decide,
+    locate_placeholders,
+    normalized_counts,
+    residual_count,
+    residual_warning,
+)
 from tuomin_gateway.placeholders import PLACEHOLDER_RE, find_altered_placeholders
 
 _W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -124,20 +135,48 @@ def _own_text_nodes(paragraph: ET.Element) -> list[ET.Element]:
     the nested replacement failed its range check). Nested textbox paragraphs
     are enumerated as their own paragraphs and patched there.
     """
-    nodes: list[ET.Element] = []
+    return [node for node, _ in _own_text_nodes_keyed(paragraph)]
+
+
+_REVISION_TAGS = frozenset(_qn(tag) for tag in ("ins", "del", "moveFrom", "moveTo"))
+
+
+def _own_text_nodes_keyed(paragraph: ET.Element) -> list[tuple[ET.Element, tuple[str, int]]]:
+    """``_own_text_nodes`` plus each node's revision key.
+
+    The key is the node's tag (``t`` / ``delText``) and the identity of its
+    nearest tracked-change wrapper (``w:ins`` / ``w:del`` / ``w:moveFrom`` /
+    ``w:moveTo``; 0 when none). A placeholder whose text spans nodes with
+    different keys was assembled across a revision boundary (e.g. a reviewer
+    deleted ``1>`` and inserted ``2>``): neither the accepted nor the rejected
+    view necessarily shows it, so it must never be refilled.
+    """
+    nodes: list[tuple[ET.Element, tuple[str, int]]] = []
     tags = _text_tags()
 
-    def walk(element: ET.Element) -> None:
+    def walk(element: ET.Element, revision: int) -> None:
         for child in list(element):
             if child.tag == _qn("txbxContent"):
                 continue
             if child.tag in tags:
-                nodes.append(child)
+                nodes.append((child, (child.tag, revision)))
                 continue
-            walk(child)
+            walk(child, id(child) if child.tag in _REVISION_TAGS else revision)
 
-    walk(paragraph)
+    walk(paragraph, 0)
     return nodes
+
+
+def _crosses_revision(keys: list[tuple[str, int]], texts: list[str], start: int, end: int) -> bool:
+    """True when the paragraph span ``[start, end)`` covers text nodes of
+    different revision keys (see ``_own_text_nodes_keyed``)."""
+    offset = 0
+    seen: set[tuple[str, int]] = set()
+    for key, text in zip(keys, texts):
+        if offset < end and offset + len(text) > start:
+            seen.add(key)
+        offset += len(text)
+    return len(seen) > 1
 
 
 def _notes_have_text(root: ET.Element) -> bool:
@@ -496,23 +535,84 @@ def redact_docx(data: bytes, replacements: list[dict], allow_ole_strip: bool = F
     return {"data": rebuilt, "ledger": ledger, "warnings": warnings, "untouched_hashes": hashes}
 
 
+_XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+
+
+def _replace_paragraph_spans(nodes: list[ET.Element], spans: list[tuple[int, int, str]]) -> None:
+    """Replace ``(start, end, value)`` paragraph spans across text nodes.
+
+    The value goes into the node where the placeholder starts (so it takes
+    that run's formatting); the rest of the placeholder is cut out of the
+    following nodes, whose other text stays as it was. Spans are applied
+    right to left on the original offsets, so earlier spans are unaffected.
+    """
+    original = [node.text or "" for node in nodes]
+    starts: list[int] = []
+    offset = 0
+    for text in original:
+        starts.append(offset)
+        offset += len(text)
+    ordered = sorted(spans, key=lambda item: (item[0], item[1]))
+    if any(start < 0 or end > offset or start >= end for start, end, _ in ordered) or any(
+        left[1] > right[0] for left, right in zip(ordered, ordered[1:])
+    ):
+        raise ValueError("Refill span is out of paragraph range")
+    touched: set[int] = set()
+    for start, end, value in reversed(ordered):
+        covered = [
+            index
+            for index, (node_start, text) in enumerate(zip(starts, original))
+            if node_start < end and node_start + len(text) > start
+        ]
+        if not covered:
+            raise ValueError("Refill span covers no text node")
+        first, last = covered[0], covered[-1]
+        local_start = start - starts[first]
+        local_end = end - starts[last]
+        head = nodes[first].text or ""
+        if first == last:
+            nodes[first].text = head[:local_start] + value + head[local_end:]
+        else:
+            nodes[first].text = head[:local_start] + value
+            for index in covered[1:-1]:
+                nodes[index].text = ""
+            nodes[last].text = (nodes[last].text or "")[local_end:]
+        touched.update(covered)
+    for index in touched:
+        text = nodes[index].text or ""
+        if text != text.strip() or "  " in text:
+            nodes[index].set(_XML_SPACE, "preserve")
+
+
+def _load_roots(package: zipfile.ZipFile) -> dict[str, tuple[ET.Element, bytes]]:
+    roots: dict[str, tuple[ET.Element, bytes]] = {}
+    for part in _patchable_parts(package.namelist()):
+        raw = package.read(part)
+        roots[part] = (_parse(raw, part), raw)
+    return roots
+
+
 def refill_docx(data: bytes, values: dict[str, str]) -> dict:
+    """Strict same-format refill: exact placeholders only.
+
+    Placeholders are located per paragraph (own text nodes joined), so one
+    split across runs by formatting or spell-check is restored too. Unknown or
+    altered placeholders anywhere block the whole file.
+    """
     probe_docx(data)
     mapping = {str(key): str(value) for key, value in values.items()}
-    ordered_keys = sorted(mapping, key=len, reverse=True)
-    replacement_re = re.compile("|".join(re.escape(key) for key in ordered_keys)) if ordered_keys else None
     error_types: set[str] = set()
-    diff: dict[str, list[dict]] = {"unknown": [], "altered": [], "split": []}
+    diff: dict[str, list[dict]] = {"unknown": [], "altered": [], "revision": []}
 
     with _open(data) as package:
-        roots: dict[str, tuple[ET.Element, bytes]] = {}
-        for part in _patchable_parts(package.namelist()):
-            raw = package.read(part)
-            roots[part] = (_parse(raw, part), raw)
+        roots = _load_roots(package)
+        plan: list[tuple[str, list[ET.Element], list[tuple[int, int, str]]]] = []
         for part, (root, _) in roots.items():
             for paragraph_index, paragraph in enumerate(root.iter(_qn("p"))):
-                nodes = _own_text_nodes(paragraph)
-                paragraph_text = "".join(node.text or "" for node in nodes)
+                keyed = _own_text_nodes_keyed(paragraph)
+                nodes = [node for node, _ in keyed]
+                texts = [node.text or "" for node in nodes]
+                paragraph_text = "".join(texts)
                 unknown = sorted(set(PLACEHOLDER_RE.findall(paragraph_text)) - set(mapping))
                 if unknown:
                     error_types.add("unknown_placeholder")
@@ -521,29 +621,179 @@ def refill_docx(data: bytes, values: dict[str, str]) -> dict:
                 if altered:
                     error_types.add("altered_placeholder")
                     diff["altered"].append({"part": part, "paragraph": paragraph_index, "values": altered})
-                split = [key for key in ordered_keys if key in paragraph_text and not any(key in (node.text or "") for node in nodes)]
-                if split:
-                    error_types.add("placeholder_split_across_runs")
-                    diff["split"].append({"part": part, "paragraph": paragraph_index, "values": split})
+                spans = [
+                    (match.start(), match.end(), mapping[match.group()])
+                    for match in PLACEHOLDER_RE.finditer(paragraph_text)
+                    if match.group() in mapping
+                ]
+                crossing = sum(1 for start, end, _ in spans if _crosses_revision([key for _, key in keyed], texts, start, end))
+                if crossing:
+                    error_types.add("placeholder_crosses_revision")
+                    diff["revision"].append({"part": part, "paragraph": paragraph_index, "count": crossing})
+                if spans:
+                    plan.append((part, nodes, spans))
         if error_types:
             return {"status": "blocked", "error_types": sorted(error_types), "diff": {key: value for key, value in diff.items() if value}}
 
         changed: dict[str, bytes] = {}
         restored_count = 0
-        for part, (root, raw) in roots.items():
-            part_changed = False
-            for node in root.iter():
-                if node.tag not in _text_tags():
-                    continue
-                text = node.text or ""
-                if replacement_re is None:
-                    continue
-                replaced, count = replacement_re.subn(lambda match: mapping[match.group(0)], text)
-                if count:
-                    node.text = replaced
-                    restored_count += count
-                    part_changed = True
-            if part_changed:
-                changed[part] = _serialize(root, raw)
+        changed_parts: set[str] = set()
+        for part, nodes, spans in plan:
+            _replace_paragraph_spans(nodes, spans)
+            restored_count += len(spans)
+            changed_parts.add(part)
+        for part in changed_parts:
+            root, raw = roots[part]
+            changed[part] = _serialize(root, raw)
         rebuilt, hashes = _rebuild(package, changed)
     return {"status": "ok", "data": rebuilt, "restored_count": restored_count, "untouched_hashes": hashes}
+
+
+def refill_docx_derived(
+    data: bytes,
+    values: dict[str, str],
+    *,
+    confirm_normalized: bool = False,
+    confirm_empty: bool = False,
+) -> dict:
+    """Restore a Word file the AI produced from redacted material (跨格式还原).
+
+    Placeholders are located per paragraph with ``derived_refill`` (variant
+    spellings included). Unknown / altered fragments block; variants and an
+    empty restore return ``needs_confirmation`` until confirmed. The diff only
+    carries positions and counts, never document text.
+    """
+    probe_docx(data)
+    mapping = {str(key): str(value) for key, value in values.items()}
+    known = set(mapping)
+    diff: dict[str, list[dict]] = {"unknown": [], "altered": [], "revision": []}
+    all_matches: list[PlaceholderMatch] = []
+    unknown: set[str] = set()
+    altered: set[str] = set()
+    crosses_revision = False
+
+    with _open(data) as package:
+        roots = _load_roots(package)
+        plan: list[tuple[str, list[ET.Element], list[PlaceholderMatch]]] = []
+        for part, (root, _) in roots.items():
+            for paragraph_index, paragraph in enumerate(root.iter(_qn("p"))):
+                keyed = _own_text_nodes_keyed(paragraph)
+                nodes = [node for node, _ in keyed]
+                texts = [node.text or "" for node in nodes]
+                paragraph_text = "".join(texts)
+                located = locate_placeholders(paragraph_text, known)
+                crossing = sum(
+                    1
+                    for match in [*located.matches, *located.unknown_matches]
+                    if _crosses_revision([key for _, key in keyed], texts, match.start, match.end)
+                )
+                if crossing:
+                    crosses_revision = True
+                    diff["revision"].append({"part": part, "paragraph": paragraph_index, "count": crossing})
+                if located.unknown:
+                    unknown.update(located.unknown)
+                    diff["unknown"].append({"part": part, "paragraph": paragraph_index, "count": len(located.unknown_matches)})
+                if located.altered:
+                    altered.update(located.altered)
+                    diff["altered"].append({"part": part, "paragraph": paragraph_index, "count": len(located.altered)})
+                if located.matches:
+                    all_matches.extend(located.matches)
+                    plan.append((part, nodes, located.matches))
+        normalized = normalized_counts(all_matches)
+        status, reasons, error_types = decide(
+            LocateResult(matches=all_matches, unknown=sorted(unknown), altered=sorted(altered)),
+            confirm_normalized=confirm_normalized,
+            confirm_empty=confirm_empty,
+        )
+        if crosses_revision:
+            status = STATUS_BLOCKED
+            error_types = sorted({*error_types, "placeholder_crosses_revision"})
+        base = {"restored_count": 0, "normalized": normalized, "warnings": [], "residual": 0}
+        if status == STATUS_BLOCKED:
+            return {**base, "status": status, "error_types": sorted(error_types), "diff": {key: value for key, value in diff.items() if value}}
+        if status == STATUS_NEEDS_CONFIRMATION:
+            return {**base, "status": status, "reasons": reasons}
+
+        changed: dict[str, bytes] = {}
+        changed_parts: set[str] = set()
+        for part, nodes, matches in plan:
+            _replace_paragraph_spans(nodes, [(match.start, match.end, mapping[match.placeholder]) for match in matches])
+            changed_parts.add(part)
+        for part in changed_parts:
+            root, raw = roots[part]
+            changed[part] = _serialize(root, raw)
+        # Charts (and their data workbooks) are not restored by this engine;
+        # placeholders left there must surface as residue, never as a clean ok.
+        outside = _placeholders_outside_paragraphs(data, known)
+        rebuilt, _ = _rebuild(package, changed)
+
+    residual = sum(residual_count(item.text, known=known) for item in extract_paragraph_texts(rebuilt))
+    warnings: list[dict] = []
+    if outside:
+        residual += outside
+        warnings.append({
+            "code": "chart_placeholder_not_restored",
+            "message": f"Word 图表（含图表数据）里有 {outside} 处占位符没有还原，请在 Word 里右键图表「编辑数据」手工修改",
+        })
+    warning = residual_warning(residual)
+    if warning:
+        warnings.append(warning)
+    return {
+        **base,
+        "status": "ok",
+        "data": rebuilt,
+        "restored_count": len(all_matches),
+        "warnings": warnings,
+        "residual": residual,
+    }
+
+
+_DRAWING_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_CHART_PART_RE = re.compile(r"word/charts/[^/]+\.xml$")
+_EMBEDDED_WORKBOOK_RE = re.compile(r"word/embeddings/[^/]+\.xlsx$", re.IGNORECASE)
+
+
+def _chart_texts(root: ET.Element) -> list[str]:
+    """Text units of a chart part: each ``a:p`` (title / label rich text,
+    runs joined) and each other leaf text (``c:v`` caches, ``c:f`` …)."""
+    texts: list[str] = []
+
+    def walk(element: ET.Element) -> None:
+        for child in list(element):
+            if child.tag == f"{{{_DRAWING_NS}}}p":
+                texts.append("".join(node.text or "" for node in child.iter(f"{{{_DRAWING_NS}}}t")))
+                continue
+            if len(child) == 0 and (child.text or "").strip():
+                texts.append(child.text or "")
+                continue
+            walk(child)
+
+    walk(root)
+    return texts
+
+
+def _placeholders_outside_paragraphs(data: bytes, known: set[str]) -> int:
+    """Placeholder-like fragments in Word charts and chart data workbooks,
+    which ``refill_docx_derived`` leaves untouched (counted like residue)."""
+    with _open(data) as package:
+        return _count_outside_paragraphs(package, known)
+
+
+def _count_outside_paragraphs(package: zipfile.ZipFile, known: set[str]) -> int:
+    count = 0
+    for name in package.namelist():
+        texts: list[str] = []
+        if _CHART_PART_RE.fullmatch(name):
+            try:
+                texts = _chart_texts(_parse(package.read(name), name))
+            except ValueError:
+                continue
+        elif _EMBEDDED_WORKBOOK_RE.fullmatch(name):
+            from tuomin_gateway.document.office_patch import OfficeUnsupportedError, extract_office_texts
+
+            try:
+                texts = [item.text for item in extract_office_texts(package.read(name), "xlsx")]
+            except (OfficeUnsupportedError, ValueError, zipfile.BadZipFile, OSError):
+                continue
+        count += sum(residual_count(text, known=known) for text in texts)
+    return count

@@ -21,12 +21,20 @@ from starlette.concurrency import run_in_threadpool
 from tuomin_gateway import __version__, guard
 from tuomin_gateway.audit import AUDIT_STREAM_REFILL, AuditLog
 from tuomin_gateway.detectors.base import hash_text
+from tuomin_gateway.document.derived_refill import (
+    locate_placeholders,
+    may_contain_placeholder,
+    normalized_summary,
+    refill_text_derived,
+    residual_warning,
+)
 from tuomin_gateway.document.docx_patch import (
     DocxUnsupportedError,
     extract_paragraph_texts,
     probe_docx,
     redact_docx,
     refill_docx,
+    refill_docx_derived,
 )
 from tuomin_gateway.document.extract import UnsupportedFormatError, extract_document
 from tuomin_gateway.document.legacy_convert import LEGACY_TARGETS, LegacyConversionError, convert_legacy
@@ -36,6 +44,7 @@ from tuomin_gateway.document.office_patch import (
     probe_office,
     redact_office,
     refill_office,
+    refill_office_derived,
 )
 from tuomin_gateway.document.markdown import render_clean_markdown
 from tuomin_gateway.detectors.table_context import TableCell, TableHeaderRuleDetector, markdown_table_cells
@@ -45,13 +54,13 @@ from tuomin_gateway.mapping import PlaceholderFactory
 from tuomin_gateway.mapproc import PackageError, export_manifest, export_package, import_package
 from tuomin_gateway.placeholders import PLACEHOLDER_RE, reserved_placeholder_conflict
 from tuomin_gateway.policy import POLICY_SCHEMA_VERSION
-from tuomin_gateway.profiles import RULES_WORKBENCH, get_profile, is_fully_reversible
+from tuomin_gateway.profiles import get_profile, is_fully_reversible
 from tuomin_gateway.redactor import normalize_detections, redact_text
 from tuomin_gateway.schemas import MappingEntry
 from tuomin_gateway.service.registry import AppRegistry, RegistryConfigurationError
 from tuomin_gateway.service.v1 import _CLIPBOARD_PACKAGE_SOURCE, _error
-from tuomin_gateway.session import build_detectors, run_detection
-from tuomin_gateway.store import MappingStore
+from tuomin_gateway.session import RequiredDetectorUnavailable, build_detectors, run_detection
+from tuomin_gateway.store import MappingStore, StoreEncryptionError
 from tuomin_gateway.vault import MappingGrantMismatch, MappingVault
 
 _APP_ID = "workbench"
@@ -63,9 +72,143 @@ _EGRESS_DISCLAIMER = (
 )
 
 
-def _file_profile(registry: AppRegistry, bound_app: str | None):
-    entry = (registry.get_app(bound_app) or {}) if bound_app else {}
-    return get_profile(RULES_WORKBENCH if entry.get("profile") == RULES_WORKBENCH else _PROFILE)
+# --- 跨格式还原（衍生成果还原）: format dispatch by file extension -------------
+_DERIVED_OFFICE_FORMATS = {"docx", "xlsx", "pptx"}
+_DERIVED_TEXT_FORMATS = {"md", "markdown", "txt", "csv", "tsv", "json", "yaml", "yml"}
+# Markup: &lt;ORG_001&gt; is the literal spelling (the only legal one in XML
+# text), and values are entity-escaped so the restored file stays well-formed.
+_DERIVED_HTML_FORMATS = {"html", "htm", "xml"}
+_DERIVED_UNSUPPORTED_FORMATS = {
+    "pdf", "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "heic",
+}
+_DERIVED_LEGACY_FORMATS = {"doc", "xls", "ppt"}
+_DERIVED_MIME = {
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "md": "text/markdown; charset=utf-8",
+    "markdown": "text/markdown; charset=utf-8",
+    "txt": "text/plain; charset=utf-8",
+    "csv": "text/csv; charset=utf-8",
+    "tsv": "text/tab-separated-values; charset=utf-8",
+    "json": "application/json; charset=utf-8",
+    "yaml": "application/yaml; charset=utf-8",
+    "yml": "application/yaml; charset=utf-8",
+    "xml": "application/xml; charset=utf-8",
+    "html": "text/html; charset=utf-8",
+    "htm": "text/html; charset=utf-8",
+}
+_UTF8_BOM = b"\xef\xbb\xbf"
+_ZIP_MAGIC = b"PK\x03\x04"
+# Candidate sources for refill-candidates (newest first).
+_CANDIDATE_JOB_LIMIT = 200
+_CANDIDATE_JOB_SCAN = 1000
+_CANDIDATE_AGENT_LIMIT = 50
+
+
+def _derived_kind(file_name: str) -> tuple[str, str, JSONResponse | None]:
+    """Classify a derived file by extension: ``(kind, ext, error)``.
+
+    kind is ``office`` (docx/xlsx/pptx), ``text`` or ``html``. Formats whose
+    text cannot be restored in place fail closed with 415 and a Chinese hint.
+    """
+    ext = PurePath(file_name).suffix.lower().lstrip(".")
+    if ext in _DERIVED_OFFICE_FORMATS:
+        return "office", ext, None
+    if ext in _DERIVED_TEXT_FORMATS:
+        return "text", ext, None
+    if ext in _DERIVED_HTML_FORMATS:
+        return "html", ext, None
+    if ext in _DERIVED_UNSUPPORTED_FORMATS:
+        return "", ext, _error(
+            "unsupported_derived_format",
+            "PDF 和图片里的文字没法按原版式还原，请让 AI 输出 Word、PPT、Excel 或 Markdown 再导入",
+            415,
+        )
+    if ext in _DERIVED_LEGACY_FORMATS:
+        return "", ext, _error("legacy_format", "请先另存为 docx / xlsx / pptx", 415)
+    return "", ext, _error(
+        "unsupported_format",
+        "不支持这种文件：可还原 Word、PPT、Excel（docx / pptx / xlsx）以及 Markdown、TXT、CSV、JSON、YAML、XML、HTML 等文本文件",
+        415,
+    )
+
+
+def _derived_decode(data: bytes) -> tuple[str | None, bool]:
+    """UTF-8 text of a derived file: ``(text or None, had_bom)``."""
+    bom = data.startswith(_UTF8_BOM)
+    try:
+        return data[len(_UTF8_BOM):].decode("utf-8") if bom else data.decode("utf-8"), bom
+    except UnicodeDecodeError:
+        return None, bom
+
+
+def _derived_encoding_error() -> JSONResponse:
+    return _error("unsupported_encoding", "请把文件另存为 UTF-8 编码后再试", 415)
+
+
+def _derived_package_error() -> JSONResponse:
+    return _error(
+        "not_a_package",
+        "文件不是有效的 docx / xlsx / pptx（可能已加密，或是旧格式改了扩展名），请在 Office 中另存后再试",
+        415,
+    )
+
+
+def _derived_texts(data: bytes, kind: str, ext: str) -> tuple[list[str] | None, JSONResponse | None]:
+    """Text units of a derived file for placeholder statistics."""
+    if kind == "office":
+        if not data.startswith(_ZIP_MAGIC):
+            return None, _derived_package_error()
+        try:
+            if ext == "docx":
+                return [item.text for item in extract_paragraph_texts(data)], None
+            return [item.text for item in extract_office_texts(data, ext)], None
+        except (DocxUnsupportedError, OfficeUnsupportedError) as exc:
+            return None, _error(exc.code, str(exc), 422)
+        except ValueError as exc:
+            return None, _error("document_extraction_failed", str(exc), 422)
+    text, _ = _derived_decode(data)
+    if text is None:
+        return None, _derived_encoding_error()
+    return [text], None
+
+
+def _derived_warnings(warnings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Warnings safe to return: code, message and (text_grew) slide number."""
+    result: list[dict[str, Any]] = []
+    for warning in warnings:
+        item: dict[str, Any] = {
+            "code": str(warning.get("code", "document_warning")),
+            "message": str(warning.get("message", "")),
+        }
+        slide = warning.get("slide")
+        if isinstance(slide, int) and not isinstance(slide, bool):
+            item["slide"] = slide
+        if item not in result:
+            result.append(item)
+    return result
+
+
+def _confirmation_reasons(reasons: list[str], normalized: dict[str, int]) -> list[str]:
+    """Reasons shown to the user. When the only placeholders are variant
+    spellings, the engine also reports ``empty`` (nothing exact to restore);
+    confirming the variants already makes them count, so ``empty`` would only
+    mislead (“没有引用任何占位符”) and is dropped. A resend with
+    ``confirm_normalized`` is re-checked by the engine, so nothing fails open."""
+    result = list(dict.fromkeys(reasons))
+    if "normalized" in result and any(normalized.values()):
+        result = [reason for reason in result if reason != "empty"]
+    return result
+
+
+def _confirmation_message(reasons: list[str], normalized: dict[str, int]) -> str:
+    parts = []
+    if "normalized" in reasons:
+        parts.append(f"发现被改动过写法的占位符（{normalized_summary(normalized)}），确认后按对应占位符还原")
+    if "empty" in reasons:
+        parts.append("没有引用任何可还原的占位符，确认后原样输出")
+    return "；".join(parts)
 
 
 def _max_bytes() -> int:
@@ -102,6 +245,70 @@ def _job(job_store: JobStore, task_id: str) -> dict | None:
         return None
 
 
+_PROFILE_FALLBACK_WARNING = {
+    "code": "profile_fallback",
+    "message": "该应用的规则含不可逆泛化，文件工作台改用默认档位",
+}
+_SEVERITY_RANK = {"info": 0, "warn": 1, "critical": 2}
+
+
+def _residual_scan_profile(profile: Any) -> Any:
+    """The residual scan of a workbench artifact never runs weaker than the
+    default file_workbench gate, whatever the bound app's guard settings say:
+    the scan certifies the outbound file, so an app that silenced output
+    secret scanning or raised its alert floor must not pass a leaked secret."""
+    from dataclasses import replace
+
+    floor = get_profile(_PROFILE)
+    alert = getattr(profile, "alert_min_severity", floor.alert_min_severity)
+    if _SEVERITY_RANK.get(alert, 99) > _SEVERITY_RANK[floor.alert_min_severity]:
+        alert = floor.alert_min_severity
+    return replace(profile, scan_output_secrets=True, alert_min_severity=alert)
+
+
+def _workbench_profile(
+    registry: AppRegistry, bound_app: str | None
+) -> tuple[Any, list[dict[str, str]], JSONResponse | None]:
+    """Resolve the profile for a workbench job: ``(profile, warnings, error)``.
+
+    A bound app uses its own registry profile so the rules an operator set for
+    it (e.g. via the rule assistant) also govern files. File outputs must stay
+    refill-restorable, so an app profile that may generalize irreversibly falls
+    back to ``file_workbench`` with a ``profile_fallback`` warning. Unbound
+    jobs keep ``file_workbench``. A broken declaration fails closed (503).
+    """
+    fallback = get_profile(_PROFILE)
+    if bound_app is None:
+        return fallback, [], None
+    try:
+        profile = registry.resolve_profile(bound_app)
+    except RegistryConfigurationError as exc:
+        return None, [], _error(exc.code, str(exc), 503)
+    if not is_fully_reversible(profile):
+        return fallback, [dict(_PROFILE_FALLBACK_WARNING)], None
+    return profile, [], None
+
+
+def _profile_name(profile: Any) -> str:
+    return getattr(profile, "name", "") or "custom"
+
+
+def _required_detector_error(exc: RequiredDetectorUnavailable) -> JSONResponse:
+    return JSONResponse(
+        {
+            "status": "error",
+            "version": __version__,
+            "egress_allowed": False,
+            "error": {
+                "code": "required_detector_unavailable",
+                "message": "该应用的规则要求识别模型（NER），但模型未就绪；请检查模型或改用其他应用",
+            },
+            "detectors": exc.readiness.to_safe_dict(),
+        },
+        status_code=503,
+    )
+
+
 def _evaluate_egress(
     *,
     bound_app: str | None,
@@ -117,7 +324,7 @@ def _evaluate_egress(
     confidence, so lower recall must not pass."""
     readiness = run.readiness.to_safe_dict()
     missing_required = sorted(set(readiness["required"]) - set(readiness["active"]))
-    residual = guard.scan_output(redacted_text, profile)
+    residual = guard.scan_output(redacted_text, _residual_scan_profile(profile))
     residual_status = (
         "block" if residual.blocking else ("alert" if residual.events else "clean")
     )
@@ -249,15 +456,38 @@ def register_documents_api(
 
     @app.post("/api/v1/documents/parse")
     async def parse_document(
-        request: Request, filename: str | None = None, app_id: str | None = None
+        request: Request, filename: str | None = None, app_id: str | None = None,
+        profile_app: str | None = None,
     ) -> Any:
         # Detection and extraction are CPU-heavy and synchronous. Running them
         # on the event loop froze the whole gateway for the duration of a
         # large file (cancel, quit pre-check, clipboard, agents all queued).
         body = await request.body()
-        return await run_in_threadpool(_parse_document, body, filename, app_id)
+        return await run_in_threadpool(_parse_document, body, filename, app_id, profile_app)
 
-    def _parse_document(body: bytes, filename: str | None, app_id: str | None) -> Any:
+    def _rules_app(profile_app: str | None, bound_app: str | None) -> tuple[str | None, JSONResponse | None]:
+        """Which app's rules govern a workbench job: ``(app, error)``.
+
+        By default the bound app (dictionary and rules come from the same app).
+        The native shell's Finder/Services redaction binds the dictionary
+        source the user picked, but its rules must follow the ``workbench`` app
+        that the rule assistant's 文件工作台 target edits, so it passes
+        ``profile_app`` separately. Only meaningful together with ``app_id``.
+        """
+        if profile_app is None:
+            return bound_app, None
+        chosen = profile_app.strip()
+        if not chosen:
+            return None, _error("invalid_query", "profile_app must be non-empty", 400)
+        if bound_app is None:
+            return None, _error("invalid_query", "profile_app requires app_id", 400)
+        if chosen not in registry.known_apps():
+            return None, _error("unknown_app", "unknown app in workbench binding", 404)
+        return chosen, None
+
+    def _parse_document(
+        body: bytes, filename: str | None, app_id: str | None, profile_app: str | None = None,
+    ) -> Any:
         started = time.monotonic()
         if not isinstance(filename, str) or not filename.strip():
             return _error("filename_required", "filename is required", 400)
@@ -312,19 +542,28 @@ def register_documents_api(
             dictionary_version = dict_state.version
         effective_app = bound_app or _APP_ID
 
-        profile = _file_profile(registry, bound_app)
+        rules_app, rules_error = _rules_app(profile_app, bound_app)
+        if rules_error is not None:
+            return rules_error
+        profile, profile_warnings, profile_error = _workbench_profile(registry, rules_app)
+        if profile_error is not None:
+            return profile_error
         if not is_fully_reversible(profile):
             return _error(
                 "profile_not_reversible",
                 "file workbench profile is not fully reversible",
                 500,
             )
+        profile_name = _profile_name(profile)
 
         detectors = build_detectors(entries=entries)
         table_cells = markdown_table_cells(text)
         if table_cells:
             detectors.append(TableHeaderRuleDetector(table_cells))
-        run = run_detection(text, detectors, profile)
+        try:
+            run = run_detection(text, detectors, profile)
+        except RequiredDetectorUnavailable as exc:
+            return _required_detector_error(exc)
         result = redact_text(text, run.kept, task_id=job_id)
         task_id = result.task_id or job_id
         redacted_markdown = result.redacted_text
@@ -354,7 +593,7 @@ def register_documents_api(
                 file_name=file_name,
                 file_sha256=extracted.file_sha256,
                 file_format=extracted.file_format,
-                profile=profile.name,
+                profile=profile_name,
                 versions=versions,
                 mapping_ref=mapping_ref,
                 app_id=effective_app,
@@ -389,10 +628,10 @@ def register_documents_api(
                 result.mapping,
                 job_id=task_id,
                 app_id=_APP_ID,
-                profile=profile.name,
+                profile=profile_name,
                 versions=versions,
             ),
-            "warnings": _safe_warnings(extracted.warnings),
+            "warnings": _safe_warnings(list(extracted.warnings) + profile_warnings),
             "label_counts": label_counts,
             "egress": egress,
         }
@@ -493,9 +732,9 @@ def register_documents_api(
             pass
         return {"status": "ok", "mode": result.mode, "restored_markdown": result.text}
 
-    def _finish_refill_answer(started, task_id, job_app, entries, answer_markdown, confirm_empty):
+    def _finish_refill_answer(started, task_id, job_app, entries, answer_markdown, confirm_empty, confirm_normalized=False):
         result = refill_answer(
-            answer_markdown, entries, confirm_empty=confirm_empty
+            answer_markdown, entries, confirm_empty=confirm_empty, confirm_normalized=confirm_normalized
         )
         summary = _answer_summary(answer_markdown, entries, result.diff)
         if result.status == "blocked":
@@ -508,10 +747,15 @@ def register_documents_api(
                 status_code=422,
             )
         if result.status == "needs_confirmation":
+            reasons = _confirmation_reasons(list(result.reasons) or ["empty"], result.normalized)
             return {
                 "status": "needs_confirmation",
                 "mode": result.mode,
-                "reason": "no_placeholder_hit",
+                # Legacy single reason kept for older UIs; ``reasons`` is canonical.
+                "reason": "no_placeholder_hit" if reasons == ["empty"] else reasons[0],
+                "reasons": reasons,
+                "normalized": dict(result.normalized),
+                "message": _confirmation_message(reasons, result.normalized),
                 "summary": summary,
             }
 
@@ -525,7 +769,8 @@ def register_documents_api(
                     "contract": "workbench:answer",
                     "status": "ok",
                     "error_types": [],
-                    "restored_count": summary["restored_count"],
+                    "restored_count": result.restored_count,
+                    "normalized": dict(result.normalized),
                     "raw_values_included": False,
                 },
             )
@@ -548,6 +793,7 @@ def register_documents_api(
             "status": "ok",
             "mode": result.mode,
             "restored_markdown": result.text,
+            "normalized": dict(result.normalized),
             "summary": summary,
         }
 
@@ -658,16 +904,19 @@ def register_documents_api(
         started = time.monotonic()
         answer_markdown = payload.get("answer_markdown")
         confirm_empty = payload.get("confirm_empty", False)
+        confirm_normalized = payload.get("confirm_normalized", False)
         if not isinstance(answer_markdown, str):
             return _error("invalid_request", "answer_markdown must be a string", 400)
         if len(answer_markdown.encode("utf-8")) > _max_bytes():
             return _error("document_too_large", "answer exceeds the workbench byte limit", 413)
         if not isinstance(confirm_empty, bool):
             return _error("invalid_request", "confirm_empty must be a boolean", 400)
+        if not isinstance(confirm_normalized, bool):
+            return _error("invalid_request", "confirm_normalized must be a boolean", 400)
         job, job_app, grant, error = _task_grant(task_id)
         if error is not None:
             return error
-        return _finish_refill_answer(started, task_id, job_app, grant.entries, answer_markdown, confirm_empty)
+        return _finish_refill_answer(started, task_id, job_app, grant.entries, answer_markdown, confirm_empty, confirm_normalized)
 
     # --- agent sessions: refill an AI tool's answer in the trusted UI ---------
     # MCP clients redact inside one namespace per session (consistent
@@ -767,16 +1016,19 @@ def register_documents_api(
         started = time.monotonic()
         answer_markdown = payload.get("answer_markdown")
         confirm_empty = payload.get("confirm_empty", False)
+        confirm_normalized = payload.get("confirm_normalized", False)
         if not isinstance(answer_markdown, str):
             return _error("invalid_request", "answer_markdown must be a string", 400)
         if len(answer_markdown.encode("utf-8")) > _max_bytes():
             return _error("document_too_large", "answer exceeds the workbench byte limit", 413)
         if not isinstance(confirm_empty, bool):
             return _error("invalid_request", "confirm_empty must be a boolean", 400)
+        if not isinstance(confirm_normalized, bool):
+            return _error("invalid_request", "confirm_normalized must be a boolean", 400)
         state, error = _agent_namespace(namespace_id)
         if error is not None:
             return error
-        return _finish_refill_answer(started, namespace_id, "agent", list(state.entries), answer_markdown, confirm_empty)
+        return _finish_refill_answer(started, namespace_id, "agent", list(state.entries), answer_markdown, confirm_empty, confirm_normalized)
 
     @app.post("/api/v1/documents/{task_id}/refill-office")
     def refill_office_by_task(task_id: str, payload: dict = Body(default={})) -> Any:
@@ -874,9 +1126,12 @@ def register_documents_api(
         text: str, entries: list, diff: Any
     ) -> dict[str, Any]:
         """Safe answer-refill summary: placeholder names, labels and counts only
-        — never original values or answer content."""
-        counts = Counter(PLACEHOLDER_RE.findall(text))
+        — never original values or answer content. Counts include variant
+        spellings of known placeholders (they are restored once confirmed)."""
         known = {entry.placeholder: entry.label for entry in entries}
+        counts = Counter(
+            match.placeholder for match in locate_placeholders(text, set(known)).matches
+        )
         matched = [
             {"placeholder": name, "label": known[name], "count": counts[name]}
             for name in sorted(known)
@@ -902,6 +1157,7 @@ def register_documents_api(
         package = payload.get("package")
         passphrase = payload.get("passphrase")
         confirm_empty = payload.get("confirm_empty", False)
+        confirm_normalized = payload.get("confirm_normalized", False)
         if not isinstance(answer_markdown, str):
             return _error("invalid_request", "answer_markdown must be a string", 400)
         if len(answer_markdown.encode("utf-8")) > _max_bytes():
@@ -918,6 +1174,8 @@ def register_documents_api(
             return _error("invalid_request", "passphrase must be a string", 400)
         if not isinstance(confirm_empty, bool):
             return _error("invalid_request", "confirm_empty must be a boolean", 400)
+        if not isinstance(confirm_normalized, bool):
+            return _error("invalid_request", "confirm_normalized must be a boolean", 400)
 
         job = _job(job_store, task_id)
         job_app = (job.get("app_id") if job else None) or _APP_ID
@@ -932,7 +1190,7 @@ def register_documents_api(
         except PackageError as exc:
             return _error("package_rejected", str(exc), 403)
 
-        return _finish_refill_answer(started, task_id, job_app, imported.entries, answer_markdown, confirm_empty)
+        return _finish_refill_answer(started, task_id, job_app, imported.entries, answer_markdown, confirm_empty, confirm_normalized)
 
     @app.post("/api/v1/documents/unlock-mapping")
     def unlock_mapping(payload: dict = Body(default={})) -> Any:
@@ -1025,30 +1283,33 @@ def register_documents_api(
     @app.post("/api/v1/documents/redact-docx")
     async def redact_docx_endpoint(
         request: Request, filename: str | None = None, app_id: str | None = None,
-        ole_strip: bool = False,
+        ole_strip: bool = False, profile_app: str | None = None,
     ) -> Any:
-        return await _redact_office(request, filename, app_id, "docx", ole_strip)
+        return await _redact_office(request, filename, app_id, "docx", ole_strip, profile_app)
 
     @app.post("/api/v1/documents/redact-office")
     async def redact_office_endpoint(
         request: Request, filename: str | None = None, app_id: str | None = None,
+        profile_app: str | None = None,
     ) -> Any:
         file_format = PurePath(filename or "").suffix.lower().lstrip(".")
         file_format = LEGACY_TARGETS.get(file_format, file_format)  # .xls is converted to .xlsx first
         if file_format not in {"xlsx", "pptx"}:
             return _error("unsupported_format", "Office redaction supports .xlsx, .xls and .pptx", 415)
-        return await _redact_office(request, filename, app_id, file_format)
+        return await _redact_office(request, filename, app_id, file_format, profile_app=profile_app)
 
     async def _redact_office(
         request: Request, filename: str | None, app_id: str | None,
-        file_format: str, ole_strip: bool = False,
+        file_format: str, ole_strip: bool = False, profile_app: str | None = None,
     ) -> Any:
         body = await request.body()
-        return await run_in_threadpool(_redact_office_work, body, filename, app_id, file_format, ole_strip)
+        return await run_in_threadpool(
+            _redact_office_work, body, filename, app_id, file_format, ole_strip, profile_app,
+        )
 
     def _redact_office_work(
         body: bytes, filename: str | None, app_id: str | None,
-        file_format: str, ole_strip: bool = False,
+        file_format: str, ole_strip: bool = False, profile_app: str | None = None,
     ) -> Any:
         """Format-preserving Office redaction using the same protected mapping.
 
@@ -1108,13 +1369,19 @@ def register_documents_api(
             return bind_error
         effective_app = bound_app or _APP_ID
 
-        profile = _file_profile(registry, bound_app)
+        rules_app, rules_error = _rules_app(profile_app, bound_app)
+        if rules_error is not None:
+            return rules_error
+        profile, profile_warnings, profile_error = _workbench_profile(registry, rules_app)
+        if profile_error is not None:
+            return profile_error
         if not is_fully_reversible(profile):
             return _error(
                 "profile_not_reversible",
                 "file workbench profile is not fully reversible",
                 500,
             )
+        profile_name = _profile_name(profile)
 
         # Concatenate paragraph texts for one detection pass, tracking the
         # global→paragraph offset of each non-empty paragraph.
@@ -1144,7 +1411,10 @@ def register_documents_api(
         ]
         if header_cells:
             detectors.append(TableHeaderRuleDetector(header_cells))
-        run = run_detection(full_text, detectors, profile)
+        try:
+            run = run_detection(full_text, detectors, profile)
+        except RequiredDetectorUnavailable as exc:
+            return _required_detector_error(exc)
 
         factory = PlaceholderFactory()
         key_to_placeholder: dict[tuple[str, str], str] = {}
@@ -1348,7 +1618,7 @@ def register_documents_api(
                 file_name=file_name,
                 file_sha256=source_digest,
                 file_format=file_format,
-                profile=profile.name,
+                profile=profile_name,
                 versions=versions,
                 mapping_ref=mapping_ref,
                 app_id=effective_app,
@@ -1384,7 +1654,7 @@ def register_documents_api(
             "redacted_sha256": redacted_digest,
             "label_counts": label_counts,
             "egress": egress,
-            "warnings": _safe_warnings(probe_warnings + patched["warnings"]),
+            "warnings": _safe_warnings(list(probe_warnings) + list(patched["warnings"]) + profile_warnings),
         }
 
     @app.post("/api/v1/documents/refill-docx")
@@ -1449,3 +1719,353 @@ def register_documents_api(
             return _error("package_rejected", str(exc), 403)
 
         return _finish_refill_office(started, task_id, job, job_app, imported.entries, imported.docx, imported.binding.get("redacted_sha256"), imported.binding.get("expected_counts", {}), data, file_format, confirm_edited)
+
+    # --- 跨格式还原: restore a NEW file the AI produced from redacted material ----
+    # The AI may turn a redacted spreadsheet into a Word report, a deck or a
+    # Markdown summary. The file is restored with the mapping of the original
+    # redaction; candidate lookup and every audit row carry counts only.
+    def _derived_body(payload: dict) -> tuple[str | None, bytes | None, JSONResponse | None]:
+        """``(file_name, data, error)`` from ``{"file_name", "content_b64"}``."""
+        file_name = payload.get("file_name")
+        content_b64 = payload.get("content_b64")
+        if not isinstance(file_name, str) or not file_name.strip():
+            return None, None, _error("filename_required", "file_name is required", 400)
+        file_name = PurePath(file_name.replace("\\", "/")).name
+        if file_name in {"", ".", ".."}:
+            return None, None, _error("filename_invalid", "file_name must contain a bare file name", 400)
+        if not isinstance(content_b64, str):
+            return None, None, _error("invalid_request", "content_b64 must be a base64 string", 400)
+        if len(content_b64) > ((_max_bytes() + 2) // 3) * 4:
+            return None, None, _error("document_too_large", "document exceeds the workbench byte limit", 413)
+        try:
+            data = base64.b64decode(content_b64.encode("ascii"), validate=True)
+        except ValueError:
+            return None, None, _error("invalid_request", "content_b64 is not valid base64", 400)
+        if len(data) > _max_bytes():
+            return None, None, _error("document_too_large", "document exceeds the workbench byte limit", 413)
+        return file_name, data, None
+
+    def _derived_request(payload: dict):
+        """Validate a refill-derived body: ``(file_name, data, kind, ext, flags, error)``."""
+        file_name, data, error = _derived_body(payload)
+        if error is not None:
+            return None, None, None, None, None, error
+        kind, ext, error = _derived_kind(file_name)
+        if error is not None:
+            return None, None, None, None, None, error
+        flags = {}
+        for key in ("confirm_normalized", "confirm_empty"):
+            value = payload.get(key, False)
+            if not isinstance(value, bool):
+                return None, None, None, None, None, _error("invalid_request", key + " must be a boolean", 400)
+            flags[key] = value
+        return file_name, data, kind, ext, flags, None
+
+    def _candidate_sources():
+        """Yield ``(candidate, entries)`` for recent completed jobs whose mapping is
+        still stored and for recent agent sessions, newest first per source."""
+        kept = 0
+        offset = 0
+        while kept < _CANDIDATE_JOB_LIMIT and offset < _CANDIDATE_JOB_SCAN:
+            try:
+                jobs = job_store.list_jobs(limit=_CANDIDATE_JOB_LIMIT, offset=offset)
+            except JobFieldError:
+                break
+            if not jobs:
+                break
+            offset += len(jobs)
+            for job in jobs:
+                if job.get("status") != "completed":
+                    continue
+                mapping_ref = job.get("mapping_ref")
+                if not isinstance(mapping_ref, str) or not mapping_ref:
+                    continue
+                try:
+                    grant = vault.load(mapping_ref, app_id=job.get("app_id") or _APP_ID)
+                except (FileNotFoundError, MappingGrantMismatch, ValueError, KeyError, TypeError, OSError, StoreEncryptionError):
+                    # One unreadable mapping must not break the lookup for every file.
+                    continue
+                yield {
+                    "task": job["task_id"],
+                    "kind": "job",
+                    "label": job.get("file_name") or job["task_id"],
+                    "file_format": job.get("file_format"),
+                    "created_at": int(job.get("created_at") or 0),
+                }, grant.entries
+                kept += 1
+                if kept >= _CANDIDATE_JOB_LIMIT:
+                    break
+        try:
+            calls = job_store.list_calls(limit=1000, entry="agent")
+        except (OSError, JobFieldError):
+            calls = []
+        seen: set[str] = set()
+        agents = 0
+        for call in calls:
+            namespace_id = call.get("task_id")
+            if not isinstance(namespace_id, str) or not namespace_id or namespace_id in seen:
+                continue
+            seen.add(namespace_id)
+            try:
+                state, error = _agent_namespace(namespace_id)
+            except (TypeError, OSError, StoreEncryptionError):
+                continue
+            if error is not None:
+                continue
+            yield {
+                "task": "agent:" + namespace_id,
+                "kind": "agent",
+                "label": "智能体会话",
+                "file_format": None,
+                "created_at": int(state.created_at),
+            }, list(state.entries)
+            agents += 1
+            if agents >= _CANDIDATE_AGENT_LIMIT:
+                break
+
+    @app.post("/api/v1/documents/refill-candidates")
+    def refill_candidates(payload: dict = Body(default={})) -> Any:
+        """Which local redaction tasks a derived file's placeholders come from.
+
+        Returns task ids, file names and counts only — never values. A
+        recommendation is made only when every complete candidate maps the
+        file's placeholders to the same values (server-side signature).
+        """
+        if "text" in payload and "content_b64" not in payload:
+            text = payload.get("text")
+            if not isinstance(text, str):
+                return _error("invalid_request", "text must be a string", 400)
+            if len(text.encode("utf-8")) > _max_bytes():
+                return _error("document_too_large", "text exceeds the workbench byte limit", 413)
+            units, html_mode = [text], False
+        else:
+            file_name, data, error = _derived_body(payload)
+            if error is not None:
+                return error
+            kind, ext, error = _derived_kind(file_name)
+            if error is not None:
+                return error
+            units, error = _derived_texts(data, kind, ext)
+            if error is not None:
+                return error
+            html_mode = kind == "html"
+        # Statistics follow exactly the rules of the refill itself: each
+        # candidate is scanned with ITS mapping, so bare tokens it maps count
+        # (and enter the signature), while bracketed prose whose label it never
+        # produced (《GB50300-2013》, [ISO9001]) does not. Units are joined with
+        # NUL, which no placeholder pattern crosses.
+        relevant = [unit for unit in units if may_contain_placeholder(unit, html=html_mode)]
+        scan_text = "\x00".join(relevant)
+        found: set[str] = {
+            match.placeholder
+            for match in locate_placeholders(scan_text, None, html=html_mode).matches
+            if match.angle
+        } if relevant else set()
+        candidates: list[dict[str, Any]] = []
+        signatures: dict[int, str] = {}
+        if relevant:
+            for order, (candidate, entries) in enumerate(_candidate_sources()):
+                values = {entry.placeholder: entry.original_value for entry in entries}
+                located = locate_placeholders(scan_text, set(values), html=html_mode)
+                hit = {match.placeholder for match in located.matches}
+                if not hit:
+                    continue
+                found |= hit
+                # Unknown placeholders and fragments this mapping cannot place
+                # (altered) both make the restore block with this candidate.
+                unknown = len(located.unknown) + len(located.altered)
+                candidate.update({"matched": len(hit), "unknown": unknown, "mapping_size": len(values)})
+                candidate["_order"] = order
+                candidates.append(candidate)
+                if unknown == 0:
+                    lines = "\n".join(f"{name}\t{values[name]}" for name in sorted(hit))
+                    signatures[id(candidate)] = hashlib.sha256(lines.encode("utf-8")).hexdigest()
+        candidates.sort(key=lambda c: (c["unknown"] != 0, -c["matched"], -c["created_at"], c["_order"]))
+        complete = [c for c in candidates if c["unknown"] == 0]
+        distinct = {signatures[id(c)] for c in complete}
+        ambiguous = len(distinct) > 1
+        recommended = None
+        if len(distinct) == 1:
+            recommended = max(complete, key=lambda c: (c["created_at"], -c["_order"]))["task"]
+        for candidate in candidates:
+            candidate.pop("_order", None)
+        try:
+            audit_log.write(
+                _AUDIT_STREAM_WORKBENCH,
+                {
+                    "event": "refill_candidates",
+                    "app_id": _APP_ID,
+                    "placeholder_count": len(found),
+                    "candidate_count": len(candidates),
+                    "ambiguous": ambiguous,
+                },
+            )
+        except OSError:
+            pass
+        return {
+            "status": "ok",
+            "placeholders": len(found),
+            "candidates": candidates,
+            "recommended": recommended,
+            "ambiguous": ambiguous,
+        }
+
+    def _finish_refill_derived(started, task_id, job_app, entries, file_name, data, kind, ext, flags):
+        values = {entry.placeholder: entry.original_value for entry in entries}
+        bom = False
+        if kind == "office":
+            if not data.startswith(_ZIP_MAGIC):
+                return _derived_package_error()
+            try:
+                if ext == "docx":
+                    result = refill_docx_derived(data, values, **flags)
+                else:
+                    result = refill_office_derived(data, values, ext, **flags)
+            except (DocxUnsupportedError, OfficeUnsupportedError) as exc:
+                return _error(exc.code, str(exc), 422)
+            except ValueError as exc:
+                return _error(ext + "_refill_failed", str(exc), 422)
+            status = result["status"]
+            normalized = dict(result.get("normalized") or {})
+        else:
+            text, bom = _derived_decode(data)
+            if text is None:
+                return _derived_encoding_error()
+            derived = refill_text_derived(text, list(entries), html=kind == "html", **flags)
+            status = derived.status
+            normalized = dict(derived.normalized)
+            residual_warn = residual_warning(derived.residual)
+            result = {
+                "status": derived.status,
+                "restored_count": derived.restored_count,
+                "reasons": derived.reasons,
+                "error_types": derived.error_types,
+                "diff": derived.diff,
+                "warnings": [residual_warn] if residual_warn else [],
+                "residual": derived.residual,
+                "data": ((_UTF8_BOM if bom else b"") + derived.text.encode("utf-8")) if derived.text is not None else None,
+            }
+        if status == "blocked":
+            return JSONResponse(
+                {
+                    "status": "blocked",
+                    "error_types": sorted(result.get("error_types") or []),
+                    "diff": result.get("diff") or {},
+                },
+                status_code=422,
+            )
+        if status == "needs_confirmation":
+            reasons = _confirmation_reasons(list(result.get("reasons") or []), normalized)
+            return {
+                "status": "needs_confirmation",
+                "reasons": reasons,
+                "normalized": normalized,
+                "message": _confirmation_message(reasons, normalized),
+            }
+        if status != "ok" or not isinstance(result.get("data"), bytes):
+            return _error(ext + "_refill_failed", "还原失败，未生成文件", 422)
+
+        restored_count = int(result.get("restored_count") or 0)
+        try:
+            audit_log.write(
+                AUDIT_STREAM_REFILL,
+                {
+                    "event": "trusted_refill",
+                    "app_id": job_app,
+                    "task_id": task_id,
+                    "contract": f"workbench:derived:{ext}",
+                    "status": "ok",
+                    "error_types": [],
+                    "restored_count": restored_count,
+                    "normalized": normalized,
+                    "raw_values_included": False,
+                },
+            )
+        except OSError:
+            pass
+        try:
+            job_store.record_call(
+                entry="workbench",
+                app_id=job_app,
+                task_id=task_id,
+                duration_ms=max(0, int((time.monotonic() - started) * 1000)),
+                char_count=len(data),
+                label_counts={},
+                blocked=False,
+                policy_version=POLICY_SCHEMA_VERSION,
+            )
+        except (OSError, JobFieldError):
+            pass
+        stem = PurePath(file_name).stem
+        suffix = PurePath(file_name).suffix
+        return {
+            "status": "ok",
+            "file_name": f"{stem}（还原）{suffix}",
+            "content_b64": base64.b64encode(result["data"]).decode("ascii"),
+            "mime": _DERIVED_MIME.get(ext, "application/octet-stream"),
+            "restored_count": restored_count,
+            "normalized": normalized,
+            "warnings": _derived_warnings(list(result.get("warnings") or [])),
+            "residual": int(result.get("residual") or 0),
+        }
+
+    @app.post("/api/v1/documents/{task_id}/refill-derived")
+    def refill_derived_by_task(task_id: str, payload: dict = Body(default={})) -> Any:
+        started = time.monotonic()
+        file_name, data, kind, ext, flags, error = _derived_request(payload)
+        if error is not None:
+            return error
+        _job_row, job_app, grant, error = _task_grant(task_id)
+        if error is not None:
+            return error
+        return _finish_refill_derived(started, task_id, job_app, grant.entries, file_name, data, kind, ext, flags)
+
+    @app.post("/api/v1/documents/agent-sessions/{namespace_id}/refill-derived")
+    def agent_session_refill_derived(namespace_id: str, payload: dict = Body(default={})) -> Any:
+        started = time.monotonic()
+        file_name, data, kind, ext, flags, error = _derived_request(payload)
+        if error is not None:
+            return error
+        state, error = _agent_namespace(namespace_id)
+        if error is not None:
+            return error
+        return _finish_refill_derived(started, namespace_id, "agent", list(state.entries), file_name, data, kind, ext, flags)
+
+    @app.post("/api/v1/documents/refill-derived")
+    def refill_derived_with_package(payload: dict = Body(default={})) -> Any:
+        """Derived refill with an encrypted recovery package.
+
+        The package is authenticated exactly like the Office refill path, but
+        no same-format ledger is required and the file hash is not compared:
+        the AI's new file never matches the redacted artifact.
+        """
+        started = time.monotonic()
+        file_name, data, kind, ext, flags, error = _derived_request(payload)
+        if error is not None:
+            return error
+        package = payload.get("package")
+        passphrase = payload.get("passphrase")
+        if not isinstance(package, dict):
+            return _error("invalid_package", "package must be an object", 400)
+        binding = package.get("binding")
+        if not isinstance(binding, dict):
+            return _error("invalid_package", "package binding is required", 400)
+        task_id = binding.get("job_id")
+        if not isinstance(task_id, str) or not task_id:
+            return _error("invalid_package", "package binding job_id is required", 400)
+        if not isinstance(passphrase, str):
+            return _error("invalid_request", "passphrase must be a string", 400)
+
+        job = _job(job_store, task_id)
+        job_app = (job.get("app_id") if job else None) or _APP_ID
+        try:
+            imported = import_package(
+                package,
+                passphrase=passphrase,
+                job_id=task_id,
+                app_id=job_app,
+                source_sha256=job["file_sha256"] if job else None,
+            )
+        except PackageError as exc:
+            return _error("package_rejected", str(exc), 403)
+        return _finish_refill_derived(started, task_id, job_app, imported.entries, file_name, data, kind, ext, flags)

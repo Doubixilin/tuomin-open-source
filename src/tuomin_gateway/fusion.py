@@ -42,19 +42,79 @@ def fuse_detections(spans: list[DetectionSpan], text: str) -> list[DetectionSpan
     fragment.
     ``text`` is required so a clipped span's hash can be recomputed.
     """
-    ranked = sorted(spans, key=_selection_key)
+    ranked = sorted(_drop_contained_session_values(spans), key=_selection_key)
     resolved = resolve_overlaps(_drop_contained_model_alternatives(ranked), text)
+    domain_intervals: list[tuple[int, int]] | None = None
+
+    def intervals() -> list[tuple[int, int]]:
+        # Located once per call and only if some clipped name fragment needs it.
+        nonlocal domain_intervals
+        if domain_intervals is None:
+            from tuomin_gateway.detectors.domain_terms import domain_term_intervals
+
+            domain_intervals = domain_term_intervals(text)
+        return domain_intervals
+
     return [
-        span for span in resolved if not _is_generic_clipped_fragment(span, text)
+        span for span in resolved if not _is_generic_clipped_fragment(span, text, intervals)
     ]
 
 
-def _is_generic_clipped_fragment(span: DetectionSpan, text: str) -> bool:
+def _drop_contained_session_values(spans: list[DetectionSpan]) -> list[DetectionSpan]:
+    """A remembered value inside a longer fresh detection yields to it.
+
+    Session values outrank fresh hits, so "5万" (remembered from "罚款5万")
+    used to win inside a fresh "人民币5万元" and clip it into "人民币" and "元",
+    each with its own placeholder. When a fresh detection fully
+    contains the remembered value it is the better boundary: the longer
+    surface is protected whole, nothing is fragmented.
+    """
+    fresh = sorted(
+        (span for span in spans if span.source not in _REMEMBERED_SOURCES),
+        key=lambda item: (item.start, -item.end),
+    )
+    if not fresh:
+        return spans
+    starts = [span.start for span in fresh]
+    longest = max(span.length() for span in fresh)
+    kept: list[DetectionSpan] = []
+    for span in spans:
+        if span.source in _REMEMBERED_SOURCES:
+            low = bisect_left(starts, span.start - longest)
+            high = bisect_right(starts, span.start)
+            if any(
+                other.start <= span.start
+                and other.end >= span.end
+                and other.length() > span.length()
+                for other in fresh[low:high]
+            ):
+                continue
+        kept.append(span)
+    return kept
+
+
+_REMEMBERED_SOURCES = frozenset({"session_mapping"})
+
+
+def _is_generic_clipped_fragment(span: DetectionSpan, text: str, intervals=None) -> bool:
     if span.metadata.get("fusion_clipped") is not True:
         return False
     compact = "".join(text[span.start : span.end].split())
+    if not any(character.isalnum() for character in compact):
+        return True  # punctuation left over from a clip
     if span.label in {"ORG", "ADDRESS"} and len(compact) == 1:
         return True
+    if span.label == "AMOUNT" and not any(character.isdigit() for character in compact):
+        return True  # "人民币" / "元" around a number claimed by another span
+    if span.source == "model" and len(compact) <= 2:
+        return True  # "员会": too short to be the entity the model meant
+    if span.source in {"model", "session_mapping"}:
+        # A clipped remainder that only makes sense as part of a generic
+        # phrase ("管理部门" left over from "行政管理部门") is not an entity.
+        from tuomin_gateway.detectors.domain_terms import screen_name_span
+
+        if screen_name_span(text, span.start, span.end, span.label, intervals() if intervals else None) is None:
+            return True
     return span.label == "ORG" and compact in _GENERIC_CLIPPED_ORG_FRAGMENTS
 
 

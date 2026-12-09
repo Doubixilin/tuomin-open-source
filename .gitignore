@@ -28,6 +28,10 @@ release/
 packaging/ner-model/
 packaging/native/
 packaging/delivery.json
+# 注册表写入时的配置备份与规则助手变更记录
+tuomin_apps.json.bak-*
+*.json.bak-*
+rule-history.jsonl
 private_data/
 private_samples/
 real_samples/

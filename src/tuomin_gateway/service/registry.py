@@ -29,8 +29,10 @@ import hashlib
 import os
 import re
 import secrets
+import tempfile
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
@@ -134,6 +136,100 @@ def _profile_from_spec(spec: Any) -> Profile:
     raise ValueError("profile spec must be a preset name or a dict")
 
 
+# Keys of an app entry that decide its protection profile, in precedence order.
+POLICY_KEYS = ("profile", "scenario", "sensitivity")
+CONFIG_BACKUP_KEEP = 10
+
+
+def profile_for_entry(entry: dict[str, Any] | None) -> Profile:
+    """The profile an app entry declares (``profile`` > ``scenario`` >
+    ``sensitivity`` > strict fallback).
+
+    A broken declaration (typo'd preset name, invalid role set, unknown field)
+    is a SERVER misconfiguration: fail closed with ``RegistryConfigurationError``
+    instead of leaking an unhandled 500.
+    """
+    entry = entry if isinstance(entry, dict) else {}
+    try:
+        if "profile" in entry:
+            return _profile_from_spec(entry["profile"])
+        if "scenario" in entry:
+            return profile_for_scenario(entry["scenario"])
+        if "sensitivity" in entry:
+            return profile_for_sensitivity(entry["sensitivity"])
+        return get_profile("strict")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RegistryConfigurationError(
+            "declared profile unavailable", code="profile_unavailable"
+        ) from exc
+
+
+def _prune_backups(config_path: Path, keep: int = CONFIG_BACKUP_KEEP) -> None:
+    prefix = f"{config_path.name}.bak-"
+    backups = sorted(
+        (item for item in config_path.parent.iterdir()
+         if item.name.startswith(prefix) and item.is_file()),
+        key=lambda item: item.name,
+    )
+    for stale in backups[:-keep] if keep > 0 else backups:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+
+
+def _backup_config(config_path: Path) -> None:
+    """Copy the current config to ``<name>.bak-<YYYYmmdd-HHMMSS>`` (0600)."""
+    if not config_path.exists():
+        return
+    data = config_path.read_bytes()
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = f"{config_path.name}.bak-{stamp}"
+    # Several saves within one second get increasing ``-NN`` suffixes so name
+    # order stays chronological (pruning keeps the newest by name); never
+    # reuse a lower suffix that pruning has already freed.
+    taken = [0 if item.name == base else int(item.name[len(base) + 1:])
+             for item in config_path.parent.iterdir()
+             if item.name == base
+             or (item.name.startswith(base + "-") and item.name[len(base) + 1:].isdigit())]
+    first = max(taken) + 1 if taken else 0
+    for attempt in range(first, first + 100):
+        name = base if attempt == 0 else f"{base}-{attempt:02d}"
+        target = config_path.parent / name
+        try:
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            continue
+        try:
+            os.write(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        break
+    else:
+        raise OSError("config backup name space exhausted")
+    _prune_backups(config_path)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    """Write via a same-directory 0600 temp file + ``os.replace``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 class AppRegistry:
     def __init__(
         self,
@@ -146,6 +242,10 @@ class AppRegistry:
         self._dict_cache: dict[str, _DictionaryCacheEntry] = {}
         self._dict_cache_lock = threading.RLock()
         self._config_path = Path(config_path) if config_path else None
+        # Serializes every read-modify-write of the app table (admin PUT/PATCH,
+        # the rule assistant, agent setup). Re-entrant so a caller holding it
+        # across validate + write may call the mutators below.
+        self._config_lock = threading.RLock()
         # Full config object, so write-back preserves top-level keys (comments etc).
         self._raw = raw if raw is not None else {"apps": self._apps}
 
@@ -162,26 +262,66 @@ class AppRegistry:
         return cls(apps, config_path=cfg_path, raw=data)
 
     # --- admin write-back (pillar 4) ---------------------------------------
+    @property
+    def config_path(self) -> Path | None:
+        return self._config_path
+
+    @property
+    def config_lock(self) -> threading.RLock:
+        """Hold across read-validate-write sequences on the app table."""
+        return self._config_lock
+
     def save_config(self) -> None:
+        """Persist atomically; the previous file is kept as a 0600 backup
+        (the newest ``CONFIG_BACKUP_KEEP`` are retained)."""
         if self._config_path is None:
             raise RuntimeError("registry has no config path; cannot persist")
-        self._config_path.write_text(
-            json.dumps(self._raw, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        with self._config_lock:
+            text = json.dumps(self._raw, ensure_ascii=False, indent=2)
+            _backup_config(self._config_path)
+            _atomic_write_text(self._config_path, text)
 
     def get_app(self, app_id: str) -> dict[str, Any] | None:
         entry = self._apps.get(app_id)
         return dict(entry) if isinstance(entry, dict) else None
 
+    def update_apps(self, changes: dict[str, dict[str, Any]]) -> None:
+        """Replace several app entries and save once.
+
+        If persisting fails the in-memory table is restored, so the running
+        policy never diverges from the file on disk.
+        """
+        if not changes:
+            return
+        with self._config_lock:
+            missing = object()
+            previous = {app_id: self._apps.get(app_id, missing) for app_id in changes}
+            for app_id, entry in changes.items():
+                self._apps[app_id] = entry
+            try:
+                self.save_config()
+            except BaseException:
+                for app_id, old in previous.items():
+                    if old is missing:
+                        self._apps.pop(app_id, None)
+                    else:
+                        self._apps[app_id] = old
+                raise
+
     def upsert_app(self, app_id: str, entry: dict[str, Any]) -> None:
-        self._apps[app_id] = entry
-        self.save_config()
+        self.update_apps({app_id: entry})
 
     def delete_app(self, app_id: str) -> bool:
-        existed = self._apps.pop(app_id, None) is not None
-        if existed:
-            self.save_config()
-        return existed
+        with self._config_lock:
+            if app_id not in self._apps:
+                return False
+            old = self._apps.pop(app_id)
+            try:
+                self.save_config()
+            except BaseException:
+                self._apps[app_id] = old
+                raise
+            return True
 
     def _dict_paths(self, app_id: str | None) -> list[str]:
         """Main dictionary plus operator-declared protection dictionaries.
@@ -232,23 +372,7 @@ class AppRegistry:
         an app is named, its registry declaration (or strict fallback) is the
         minimum protection line and cannot be replaced by request data.
         """
-        entry = self._apps.get(app_id or "", {})
-        try:
-            if "profile" in entry:
-                configured = _profile_from_spec(entry["profile"])
-            elif "scenario" in entry:
-                configured = profile_for_scenario(entry["scenario"])
-            elif "sensitivity" in entry:
-                configured = profile_for_sensitivity(entry["sensitivity"])
-            else:
-                configured = get_profile("strict")
-        except (KeyError, TypeError, ValueError) as exc:
-            # A broken registry declaration (typo'd preset name, invalid role
-            # set, unknown field) is a SERVER misconfiguration: fail closed
-            # like a broken dictionary instead of leaking an unhandled 500.
-            raise RegistryConfigurationError(
-                "declared profile unavailable", code="profile_unavailable"
-            ) from exc
+        configured = profile_for_entry(self._apps.get(app_id or "", {}))
 
         if profile_name:
             requested = _profile_from_spec(profile_name)
